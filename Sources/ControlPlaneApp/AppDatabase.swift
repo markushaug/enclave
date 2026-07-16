@@ -131,6 +131,19 @@ final class AppDatabase {
             }
         }
 
+        migrator.registerMigration("v7_trust_zones") { db in
+            // Every profile carries a user-declared trust classification. Default
+            // "unknown" preserves prior behaviour for existing rows.
+            try db.alter(table: "profiles") { t in
+                t.add(column: "trustLevel", .text).notNull().defaults(to: "unknown")
+            }
+            // Actions can require a minimum trust level to run. Default "unknown"
+            // means "run in any environment", matching pre-trust behaviour.
+            try db.alter(table: "profileActions") { t in
+                t.add(column: "minTrustLevel", .text).notNull().defaults(to: "unknown")
+            }
+        }
+
         try migrator.migrate(dbQueue)
     }
 

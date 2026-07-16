@@ -19,6 +19,7 @@ struct CreateActionView: View {
     @State private var actionTypeID = ""
     @State private var trigger: ActionTrigger = .onActivate
     @State private var configValues: [String: String] = [:]
+    @State private var minTrustLevel: TrustLevel = .unknown
 
     private var selectedType: ActionTypeInfo? {
         store.actionTypes.first { $0.id == actionTypeID }
@@ -66,6 +67,17 @@ struct CreateActionView: View {
                     }
                     .pickerStyle(.segmented)
                 } header: { Text("Trigger") }
+
+                Section {
+                    Picker("Minimum Trust", selection: $minTrustLevel) {
+                        ForEach(TrustLevel.allCases, id: \.self) { level in
+                            Label(level.displayName, systemImage: level.symbolName).tag(level)
+                        }
+                    }
+                    Text("This action only runs when the profile's trust level meets or exceeds the minimum. Use *Trusted* for sensitive actions like unlocking a vault.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } header: { Text("Trust Gate") }
 
                 if let t = selectedType, !t.configDescriptors.isEmpty {
                     Section {
@@ -233,7 +245,8 @@ struct CreateActionView: View {
                 profileID: profile.id,
                 actionPluginID: actionTypeID,
                 trigger: trigger,
-                config: cleanedConfig
+                config: cleanedConfig,
+                minTrustLevel: minTrustLevel
             )
             onSave()
             dismiss()

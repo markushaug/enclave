@@ -16,12 +16,24 @@ actor ProfileStore {
 
     // MARK: - CRUD
 
-    func create(name: String, parentID: UUID?, exclusive: Bool, confidenceThreshold: Double = 1.0) async throws -> Profile {
+    func create(
+        name: String,
+        parentID: UUID?,
+        exclusive: Bool,
+        confidenceThreshold: Double = 1.0,
+        trustLevel: TrustLevel = .unknown
+    ) async throws -> Profile {
         try await assertNameAvailable(name, excludingID: nil)
-        let profile = Profile(name: name, parentID: parentID, exclusive: exclusive, confidenceThreshold: confidenceThreshold)
+        let profile = Profile(
+            name: name,
+            parentID: parentID,
+            exclusive: exclusive,
+            confidenceThreshold: confidenceThreshold,
+            trustLevel: trustLevel
+        )
         let record = ProfileRecord(profile)
         try await db.dbQueue.write { db in try record.insert(db) }
-        log("Profile created: \(profile.id) \"\(profile.name)\"", CPLogger.profiles)
+        log("Profile created: \(profile.id) \"\(profile.name)\" trust=\(trustLevel.rawValue)", CPLogger.profiles)
         return profile
     }
 
@@ -34,7 +46,14 @@ actor ProfileStore {
         return record.toProfile()
     }
 
-    func update(id: UUID, name: String, parentID: UUID?, exclusive: Bool, confidenceThreshold: Double) async throws -> Profile {
+    func update(
+        id: UUID,
+        name: String,
+        parentID: UUID?,
+        exclusive: Bool,
+        confidenceThreshold: Double,
+        trustLevel: TrustLevel
+    ) async throws -> Profile {
         try await assertNameAvailable(name, excludingID: id)
         let existing = try await get(id)
         let updated = Profile(
@@ -43,6 +62,7 @@ actor ProfileStore {
             parentID: parentID,
             exclusive: exclusive,
             confidenceThreshold: confidenceThreshold,
+            trustLevel: trustLevel,
             createdAt: existing.createdAt,
             updatedAt: Date()
         )
@@ -50,7 +70,7 @@ actor ProfileStore {
         try await db.dbQueue.write { db in
             try record.update(db)
         }
-        log("Profile updated: \(id) \"\(updated.name)\"", CPLogger.profiles)
+        log("Profile updated: \(id) \"\(updated.name)\" trust=\(trustLevel.rawValue)", CPLogger.profiles)
         return updated
     }
 
@@ -124,6 +144,7 @@ private struct ProfileRecord: Codable, FetchableRecord, PersistableRecord {
     var parentId: String?
     var exclusive: Bool
     var confidenceThreshold: Double
+    var trustLevel: String
     var createdAt: String
     var updatedAt: String
     var lastActivatedAt: String?
@@ -137,6 +158,7 @@ private struct ProfileRecord: Codable, FetchableRecord, PersistableRecord {
         parentId = profile.parentID?.uuidString
         exclusive = profile.exclusive
         confidenceThreshold = profile.confidenceThreshold
+        trustLevel = profile.trustLevel.rawValue
         createdAt = Self.iso.string(from: profile.createdAt)
         updatedAt = Self.iso.string(from: profile.updatedAt)
         lastActivatedAt   = profile.lastActivatedAt.map   { Self.iso.string(from: $0) }
@@ -150,6 +172,7 @@ private struct ProfileRecord: Codable, FetchableRecord, PersistableRecord {
             parentID: parentId.flatMap(UUID.init(uuidString:)),
             exclusive: exclusive,
             confidenceThreshold: confidenceThreshold,
+            trustLevel: TrustLevel(rawValue: trustLevel) ?? .unknown,
             createdAt: Self.iso.date(from: createdAt) ?? Date(),
             updatedAt: Self.iso.date(from: updatedAt) ?? Date(),
             lastActivatedAt:   lastActivatedAt.flatMap   { Self.iso.date(from: $0) },

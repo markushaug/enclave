@@ -16,17 +16,19 @@ actor ProfileActionStore {
         profileID: UUID,
         actionPluginID: String,
         trigger: ActionTrigger,
-        config: [String: String] = [:]
+        config: [String: String] = [:],
+        minTrustLevel: TrustLevel = .unknown
     ) async throws -> ProfileAction {
         let action = ProfileAction(
             profileID: profileID,
             actionPluginID: actionPluginID,
             trigger: trigger,
-            config: config
+            config: config,
+            minTrustLevel: minTrustLevel
         )
         let record = try ProfileActionRecord(action)
         try await db.dbQueue.write { db in try record.insert(db) }
-        log("ProfileAction created: \(action.id) [\(trigger.rawValue)] plugin=\(actionPluginID)", CPLogger.actions)
+        log("ProfileAction created: \(action.id) [\(trigger.rawValue)] plugin=\(actionPluginID) minTrust=\(minTrustLevel.rawValue)", CPLogger.actions)
         return action
     }
 
@@ -44,6 +46,7 @@ actor ProfileActionStore {
         actionPluginID: String,
         trigger: ActionTrigger,
         config: [String: String],
+        minTrustLevel: TrustLevel,
         enabled: Bool
     ) async throws -> ProfileAction {
         let existing = try await get(id)
@@ -53,6 +56,7 @@ actor ProfileActionStore {
             actionPluginID: actionPluginID,
             trigger: trigger,
             config: config,
+            minTrustLevel: minTrustLevel,
             enabled: enabled,
             createdAt: existing.createdAt,
             updatedAt: Date()
@@ -106,6 +110,7 @@ private struct ProfileActionRecord: Codable, FetchableRecord, PersistableRecord 
     var actionPluginId: String
     var trigger: String
     var config: String   // JSON-encoded [String: String]
+    var minTrustLevel: String
     var enabled: Bool
     var createdAt: String
     var updatedAt: String
@@ -122,6 +127,7 @@ private struct ProfileActionRecord: Codable, FetchableRecord, PersistableRecord 
         trigger        = action.trigger.rawValue
         let configData = try Self.jsonEncoder.encode(action.config)
         config         = String(data: configData, encoding: .utf8) ?? "{}"
+        minTrustLevel  = action.minTrustLevel.rawValue
         enabled        = action.enabled
         createdAt      = Self.iso.string(from: action.createdAt)
         updatedAt      = Self.iso.string(from: action.updatedAt)
@@ -134,12 +140,14 @@ private struct ProfileActionRecord: Codable, FetchableRecord, PersistableRecord 
         guard let trig = ActionTrigger(rawValue: trigger) else {
             throw CPError.invalidData("Unknown action trigger: \(trigger)")
         }
+        let trust = TrustLevel(rawValue: minTrustLevel) ?? .unknown
         return ProfileAction(
             id:             UUID(uuidString: id)!,
             profileID:      UUID(uuidString: profileId)!,
             actionPluginID: actionPluginId,
             trigger:        trig,
             config:         configDict,
+            minTrustLevel:  trust,
             enabled:        enabled,
             createdAt:      Self.iso.date(from: createdAt) ?? Date(),
             updatedAt:      Self.iso.date(from: updatedAt) ?? Date(),

@@ -58,6 +58,10 @@ public struct ActionTypeInfo: Codable, Sendable, Identifiable {
 /// A specific action attached to a profile, stored in the database.
 /// When the profile transitions, the backend executes this action via the plugin
 /// identified by `actionPluginID`, passing `config` as runtime parameters.
+///
+/// `minTrustLevel` is the trust-zone gate. The action only fires when the
+/// profile's declared `trustLevel` is >= this value. Default `.unknown`
+/// means "run in any environment", matching the pre-trust behaviour.
 public struct ProfileAction: Identifiable, Sendable, Equatable {
     public let id: UUID
     /// The profile this action belongs to.
@@ -68,6 +72,10 @@ public struct ProfileAction: Identifiable, Sendable, Equatable {
     public var trigger: ActionTrigger
     /// Plugin-specific key/value configuration (e.g. ["title": "Away mode on"]).
     public var config: [String: String]
+    /// Minimum trust level of the profile required for this action to execute.
+    /// Default `.unknown` (no gating). Use `.trusted` for sensitive actions
+    /// like unlocking a password vault.
+    public var minTrustLevel: TrustLevel
     public var enabled: Bool
     public let createdAt: Date
     public var updatedAt: Date
@@ -80,6 +88,7 @@ public struct ProfileAction: Identifiable, Sendable, Equatable {
         actionPluginID: String,
         trigger: ActionTrigger,
         config: [String: String] = [:],
+        minTrustLevel: TrustLevel = .unknown,
         enabled: Bool = true,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
@@ -90,6 +99,7 @@ public struct ProfileAction: Identifiable, Sendable, Equatable {
         self.actionPluginID = actionPluginID
         self.trigger = trigger
         self.config = config
+        self.minTrustLevel = minTrustLevel
         self.enabled = enabled
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -99,7 +109,7 @@ public struct ProfileAction: Identifiable, Sendable, Equatable {
 
 extension ProfileAction: Codable {
     enum CodingKeys: String, CodingKey {
-        case id, profileID, actionPluginID, trigger, config, enabled
+        case id, profileID, actionPluginID, trigger, config, minTrustLevel, enabled
         case createdAt, updatedAt, lastTriggeredAt
     }
 
@@ -110,6 +120,7 @@ extension ProfileAction: Codable {
         actionPluginID  = try c.decode(String.self,          forKey: .actionPluginID)
         trigger         = try c.decode(ActionTrigger.self,   forKey: .trigger)
         config          = try c.decode([String:String].self, forKey: .config)
+        minTrustLevel   = try c.decodeIfPresent(TrustLevel.self, forKey: .minTrustLevel) ?? .unknown
         enabled         = try c.decode(Bool.self,            forKey: .enabled)
         createdAt       = try c.decode(Date.self,            forKey: .createdAt)
         updatedAt       = try c.decode(Date.self,            forKey: .updatedAt)
@@ -124,17 +135,20 @@ public struct ProfileActionCreateRequest: Codable, Sendable {
     public var actionPluginID: String
     public var trigger: ActionTrigger
     public var config: [String: String]
+    public var minTrustLevel: TrustLevel
 
     public init(
         profileID: UUID,
         actionPluginID: String,
         trigger: ActionTrigger,
-        config: [String: String] = [:]
+        config: [String: String] = [:],
+        minTrustLevel: TrustLevel = .unknown
     ) {
         self.profileID = profileID
         self.actionPluginID = actionPluginID
         self.trigger = trigger
         self.config = config
+        self.minTrustLevel = minTrustLevel
     }
 }
 
@@ -142,17 +156,20 @@ public struct ProfileActionUpdateRequest: Codable, Sendable {
     public var actionPluginID: String
     public var trigger: ActionTrigger
     public var config: [String: String]
+    public var minTrustLevel: TrustLevel
     public var enabled: Bool
 
     public init(
         actionPluginID: String,
         trigger: ActionTrigger,
         config: [String: String] = [:],
+        minTrustLevel: TrustLevel = .unknown,
         enabled: Bool = true
     ) {
         self.actionPluginID = actionPluginID
         self.trigger = trigger
         self.config = config
+        self.minTrustLevel = minTrustLevel
         self.enabled = enabled
     }
 }

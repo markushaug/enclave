@@ -106,12 +106,20 @@ struct ProfilesAdd: AsyncParsableCommand {
     @Flag(name: .long, help: "Activating this profile deactivates sibling profiles.")
     var exclusive: Bool = false
 
+    @Option(name: .long, help: "Trust level: trusted, unknown, or untrusted.")
+    var trust: String = "unknown"
+
     @Flag(name: .long, help: "Output raw JSON.")
     var json: Bool = false
 
     mutating func run() async throws {
         let parentID = try parent.map { try requireUUID($0) }
-        let p = try await XPCClient().createProfile(name: name, parentID: parentID, exclusive: exclusive)
+        guard let trustLevel = TrustLevel(rawValue: trust.lowercased()) else {
+            throw ValidationError("--trust must be one of: trusted, unknown, untrusted")
+        }
+        let p = try await XPCClient().createProfile(
+            name: name, parentID: parentID, exclusive: exclusive, trustLevel: trustLevel
+        )
         if json { print(try prettyJSON(p)) } else { print("Created:"); print(p.formatted()) }
     }
 }
@@ -142,6 +150,9 @@ struct ProfilesUpdate: AsyncParsableCommand {
     @Flag(name: .long, help: "Set exclusive to false.")
     var notExclusive: Bool = false
 
+    @Option(name: .long, help: "New trust level: trusted, unknown, or untrusted.")
+    var trust: String?
+
     @Flag(name: .long, help: "Output raw JSON.")
     var json: Bool = false
 
@@ -164,8 +175,18 @@ struct ProfilesUpdate: AsyncParsableCommand {
         else if let parent { newParent = try requireUUID(parent) }
         else               { newParent = current.parentID }
 
+        let newTrust: TrustLevel
+        if let trust {
+            guard let parsed = TrustLevel(rawValue: trust.lowercased()) else {
+                throw ValidationError("--trust must be one of: trusted, unknown, untrusted")
+            }
+            newTrust = parsed
+        } else {
+            newTrust = current.trustLevel
+        }
+
         let updated = try await client.updateProfile(
-            id: uuid, name: newName, parentID: newParent, exclusive: newExclusive
+            id: uuid, name: newName, parentID: newParent, exclusive: newExclusive, trustLevel: newTrust
         )
         if json { print(try prettyJSON(updated)) } else { print("Updated:"); print(updated.formatted()) }
     }
@@ -291,7 +312,9 @@ private extension Profile {
         ID:        \(id.uuidString)
         Name:      \(name)
         Parent:    \(parentID?.uuidString ?? "-")
+        Trust:     \(trustLevel.displayName)
         Exclusive: \(exclusive ? "yes" : "no")
+        Threshold: \(String(format: "%.2f", confidenceThreshold))
         Created:   \(df.string(from: createdAt))
         Updated:   \(df.string(from: updatedAt))
         """

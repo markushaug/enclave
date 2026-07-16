@@ -21,18 +21,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         backend.start()
 
-        // Create the observable store and register it as the active-profile observer.
-        // The store's setup() calls profileActivationManager.setOnChange, so
-        // AppDelegate observes store.$activeProfiles via Combine instead of
-        // registering its own callback directly.
         store = ControlPlaneStore(backend: backend)
 
+        // Menu bar UI observes store state changes.
+        // Any of these can affect what's displayed in the dropdown or the icon.
         store.$activeProfiles
             .receive(on: DispatchQueue.main)
             .sink { [weak self] active in self?.rebuildProfileSection(active) }
             .store(in: &cancellables)
 
-        // Rebuild the Run Actions submenu whenever actions, profiles, or action types change.
         store.$profileActions
             .combineLatest(store.$profiles, store.$actionTypes)
             .receive(on: DispatchQueue.main)
@@ -40,7 +37,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
 
         Task { await store.setup() }
-
         CpctlInstaller.installIfNeeded()
     }
 
@@ -69,66 +65,160 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image = image
             button.imagePosition = .imageLeft
         }
-
         button.setAccessibilityLabel("ControlPlane")
         statusItem?.menu = buildMenu(active: [])
     }
 
-    private func updateStatusTitle(_ active: [ActiveProfile]) {
+    /// The effective trust of the current environment = highest trust among
+    /// active profiles. Untrusted < Unknown < Trusted.
+    private func effectiveTrust(_ active: [ActiveProfile]) -> TrustLevel {
+        active.map(\.profile.trustLevel).max() ?? .unknown
+    }
+
+    private func updateStatusIcon(_ active: [ActiveProfile]) {
         guard let button = statusItem?.button else { return }
-        button.title = active.isEmpty ? "" : " " + active.map(\.profile.name).joined(separator: ", ")
+
+        // Show a compact title with the trust glyph + first active profile name
+        // when something is active. When nothing is active, just the airplane.
+        if active.isEmpty {
+            button.title = ""
+        } else {
+            let trust = effectiveTrust(active)
+            let names = active.map(\.profile.name).joined(separator: ", ")
+            button.title = " \(names)"
+
+            // Tint the icon by trust so a glance at the menu bar tells you the state.
+            let color: NSColor = {
+                switch trust {
+                case .trusted:   return .systemGreen
+                case .untrusted: return .systemRed
+                case .unknown:   return .labelColor
+                }
+            }()
+
+            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+                .applying(.init(paletteColors: [color]))
+            if let image = NSImage(systemSymbolName: "airplane",
+                                    accessibilityDescription: "ControlPlane")?
+                               .withSymbolConfiguration(config) {
+                button.image = image
+            }
+        }
     }
 
     // MARK: - Menu construction
 
+    /// Full menu rebuild. Called once on setup with an empty active set;
+    /// subsequent updates use `rebuildProfileSection` to patch the profile section.
     private func buildMenu(active: [ActiveProfile]) -> NSMenu {
         let menu = NSMenu()
+        menu.autoenablesItems = false
 
-        let header = NSMenuItem(title: "ControlPlane", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
+        // --- Header showing trust of current environment ---
+        let trust = effectiveTrust(active)
+        let headerItem = NSMenuItem(title: headerTitle(trust: trust, active: active), action: nil, keyEquivalent: "")
+        headerItem.isEnabled = false
+        headerItem.image = trustIcon(trust)
+        menu.addItem(headerItem)
 
         menu.addItem(.separator())
 
-        menu.addItem(
-            NSMenuItem(title: "Preferences…",
-                       action: #selector(openPreferences),
-                       keyEquivalent: ",")
+        // --- Profile section (dynamic, tag=1 items) ---
+        // The trailing separator has tag=2; rebuildProfileSection inserts items above it.
+        let profileHeader = NSMenuItem(title: "ACTIVE PROFILES", action: nil, keyEquivalent: "")
+        profileHeader.isEnabled = false
+        profileHeader.attributedTitle = NSAttributedString(
+            string: "ACTIVE PROFILES",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
         )
+        menu.addItem(profileHeader)
 
-        // Run Actions flyout — submenu is populated by rebuildRunActionsMenu().
-        let runItem = NSMenuItem(title: "Run Action", action: nil, keyEquivalent: "")
-        runItem.submenu = NSMenu(title: "Run Action")
-        runActionsMenuItem = runItem
-        menu.addItem(runItem)
+        // Insertion anchor for profile items.
+        let anchor = NSMenuItem.separator()
+        anchor.tag = 2
+        anchor.isHidden = true
+        menu.addItem(anchor)
 
-        // tag 2 — anchor for rebuildProfileSection insertion.
-        let profileSeparator = NSMenuItem.separator()
-        profileSeparator.tag = 2
-        menu.addItem(profileSeparator)
-
+        // Insert initial profile section items (tag=1) above the anchor.
         if active.isEmpty {
             let item = NSMenuItem(title: "No active profile", action: nil, keyEquivalent: "")
             item.isEnabled = false
             item.tag = 1
-            menu.addItem(item)
+            menu.insertItem(item, at: menu.index(of: anchor))
         } else {
-            for ap in active {
-                let item = NSMenuItem(title: ap.profile.name, action: nil, keyEquivalent: "")
-                item.isEnabled = false
-                item.tag = 1
-                menu.addItem(item)
+            for (offset, ap) in active.enumerated() {
+                menu.insertItem(activeProfileItem(ap), at: menu.index(of: anchor) + offset)
             }
         }
 
         menu.addItem(.separator())
 
+        // --- Run Action flyout ---
+        let runItem = NSMenuItem(title: "Run Action", action: nil, keyEquivalent: "")
+        runItem.submenu = NSMenu(title: "Run Action")
+        runActionsMenuItem = runItem
+        menu.addItem(runItem)
+
+        // --- Preferences + Quit ---
+        menu.addItem(
+            NSMenuItem(title: "Open ControlPlane…",
+                       action: #selector(openPreferences),
+                       keyEquivalent: ",")
+        )
+        menu.addItem(.separator())
         menu.addItem(
             NSMenuItem(title: "Quit ControlPlane",
                        action: #selector(NSApplication.terminate(_:)),
                        keyEquivalent: "q")
         )
         return menu
+    }
+
+    private func headerTitle(trust: TrustLevel, active: [ActiveProfile]) -> String {
+        if active.isEmpty {
+            return "No active environment"
+        }
+        return "\(trust.displayName) environment"
+    }
+
+    private func trustIcon(_ trust: TrustLevel) -> NSImage? {
+        let color: NSColor = {
+            switch trust {
+            case .trusted:   return .systemGreen
+            case .untrusted: return .systemRed
+            case .unknown:   return .secondaryLabelColor
+            }
+        }()
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+            .applying(.init(paletteColors: [color]))
+        return NSImage(systemSymbolName: trust.symbolName,
+                       accessibilityDescription: trust.displayName)?
+            .withSymbolConfiguration(config)
+    }
+
+    private func activeProfileItem(_ ap: ActiveProfile) -> NSMenuItem {
+        let item = NSMenuItem(title: ap.profile.name, action: nil, keyEquivalent: "")
+        item.tag = 1
+        item.isEnabled = false
+        item.image = trustIcon(ap.profile.trustLevel)
+
+        // Attributed title with a subtle confidence value.
+        let attributed = NSMutableAttributedString(
+            string: ap.profile.name,
+            attributes: [.font: NSFont.menuFont(ofSize: 0)]
+        )
+        attributed.append(NSAttributedString(
+            string: String(format: "  %.2f", ap.confidence),
+            attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+        ))
+        item.attributedTitle = attributed
+        return item
     }
 
     // MARK: - Run Actions submenu
@@ -180,8 +270,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func runActionItem(_ sender: NSMenuItem) {
         guard let action = sender.representedObject as? ProfileAction else { return }
-        // Access @MainActor-isolated store on the main actor, then hop to a plain
-        // Task for the async plugin execution.
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard let profile = self.store.profiles.first(where: { $0.id == action.profileID }) else {
@@ -202,29 +290,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Profile section
+    // MARK: - Profile section rebuild
 
+    /// Called whenever the active set changes. Rebuilds only the dynamic parts:
+    /// the status-item icon/title and the profile items between the section header
+    /// and the anchor separator.
     private func rebuildProfileSection(_ active: [ActiveProfile]) {
-        updateStatusTitle(active)
+        updateStatusIcon(active)
 
         guard let menu = statusItem?.menu else { return }
 
+        // Update the header line at the top of the menu (first non-separator item).
+        if let header = menu.items.first {
+            let trust = effectiveTrust(active)
+            header.title = headerTitle(trust: trust, active: active)
+            header.image = trustIcon(trust)
+        }
+
+        // Remove existing profile items (tag=1).
         menu.items.filter { $0.tag == 1 }.forEach { menu.removeItem($0) }
 
-        guard let separatorIndex = menu.items.firstIndex(where: { $0.tag == 2 }) else { return }
-        let insertAt = separatorIndex + 1
+        // Insert new profile items above the anchor (tag=2).
+        guard let anchorIndex = menu.items.firstIndex(where: { $0.tag == 2 }) else { return }
 
         if active.isEmpty {
             let item = NSMenuItem(title: "No active profile", action: nil, keyEquivalent: "")
             item.isEnabled = false
             item.tag = 1
-            menu.insertItem(item, at: insertAt)
+            menu.insertItem(item, at: anchorIndex)
         } else {
             for (offset, ap) in active.enumerated() {
-                let item = NSMenuItem(title: ap.profile.name, action: nil, keyEquivalent: "")
-                item.isEnabled = false
-                item.tag = 1
-                menu.insertItem(item, at: insertAt + offset)
+                menu.insertItem(activeProfileItem(ap), at: anchorIndex + offset)
             }
         }
     }

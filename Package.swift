@@ -49,6 +49,7 @@ let package = Package(
         .library(name: "LockKeychainAction",       targets: ["LockKeychainAction"]),
         .library(name: "NetworkLocationAction",    targets: ["NetworkLocationAction"]),
         .library(name: "DefaultPrinterAction",     targets: ["DefaultPrinterAction"]),
+        .library(name: "OnePasswordLockAction",    targets: ["OnePasswordLockAction"]),
 
         // Executables
         .executable(name: "ControlPlane", targets: ["ControlPlaneApp"]),
@@ -307,6 +308,11 @@ let package = Package(
             dependencies: ["ControlPlaneSDK"],
             path: "Sources/Actions/DefaultPrinter"
         ),
+        .target(
+            name: "OnePasswordLockAction",
+            dependencies: ["ControlPlaneSDK"],
+            path: "Sources/Actions/OnePasswordLock"
+        ),
 
         // MARK: - Main app
 
@@ -350,6 +356,7 @@ let package = Package(
                 "LockKeychainAction",
                 "NetworkLocationAction",
                 "DefaultPrinterAction",
+                "OnePasswordLockAction",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             path: "Sources/ControlPlaneApp",

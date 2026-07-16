@@ -123,16 +123,24 @@ final class ControlPlaneStore: ObservableObject {
 
     // MARK: - Profile CRUD
 
-    func createProfile(name: String, confidenceThreshold: Double = 1.0, exclusive: Bool = false) async {
+    func createProfile(
+        name: String,
+        confidenceThreshold: Double = 1.0,
+        exclusive: Bool = false,
+        trustLevel: TrustLevel = .unknown
+    ) async -> Profile? {
         do {
             let p = try await backend.profileStore.create(
                 name: name, parentID: nil,
                 exclusive: exclusive,
-                confidenceThreshold: confidenceThreshold
+                confidenceThreshold: confidenceThreshold,
+                trustLevel: trustLevel
             )
             profiles.append(p)
+            return p
         } catch {
             errorMessage = error.localizedDescription
+            return nil
         }
     }
 
@@ -140,12 +148,14 @@ final class ControlPlaneStore: ObservableObject {
         _ profile: Profile,
         name: String,
         confidenceThreshold: Double,
-        exclusive: Bool
+        exclusive: Bool,
+        trustLevel: TrustLevel
     ) async {
         do {
             let updated = try await backend.profileStore.update(
                 id: profile.id, name: name, parentID: profile.parentID,
-                exclusive: exclusive, confidenceThreshold: confidenceThreshold
+                exclusive: exclusive, confidenceThreshold: confidenceThreshold,
+                trustLevel: trustLevel
             )
             if let idx = profiles.firstIndex(where: { $0.id == profile.id }) {
                 profiles[idx] = updated
@@ -173,7 +183,8 @@ final class ControlPlaneStore: ObservableObject {
                 name: newName,
                 parentID: profile.parentID,
                 exclusive: profile.exclusive,
-                confidenceThreshold: profile.confidenceThreshold
+                confidenceThreshold: profile.confidenceThreshold,
+                trustLevel: profile.trustLevel
             )
             profiles.append(newProfile)
 
@@ -200,7 +211,8 @@ final class ControlPlaneStore: ObservableObject {
                     profileID: newProfile.id,
                     actionPluginID: a.actionPluginID,
                     trigger: a.trigger,
-                    config: a.config
+                    config: a.config,
+                    minTrustLevel: a.minTrustLevel
                 )
             }
 
@@ -294,12 +306,13 @@ final class ControlPlaneStore: ObservableObject {
         profileID: UUID,
         actionPluginID: String,
         trigger: ActionTrigger,
-        config: [String: String]
+        config: [String: String],
+        minTrustLevel: TrustLevel = .unknown
     ) async {
         do {
             let a = try await backend.profileActionStore.create(
                 profileID: profileID, actionPluginID: actionPluginID,
-                trigger: trigger, config: config
+                trigger: trigger, config: config, minTrustLevel: minTrustLevel
             )
             profileActions.append(a)
         } catch {
@@ -320,7 +333,28 @@ final class ControlPlaneStore: ObservableObject {
         do {
             let updated = try await backend.profileActionStore.update(
                 id: action.id, actionPluginID: action.actionPluginID,
-                trigger: action.trigger, config: action.config, enabled: enabled
+                trigger: action.trigger, config: action.config,
+                minTrustLevel: action.minTrustLevel, enabled: enabled
+            )
+            if let idx = profileActions.firstIndex(where: { $0.id == action.id }) {
+                profileActions[idx] = updated
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func updateProfileAction(
+        _ action: ProfileAction,
+        trigger: ActionTrigger,
+        config: [String: String],
+        minTrustLevel: TrustLevel
+    ) async {
+        do {
+            let updated = try await backend.profileActionStore.update(
+                id: action.id, actionPluginID: action.actionPluginID,
+                trigger: trigger, config: config, minTrustLevel: minTrustLevel,
+                enabled: action.enabled
             )
             if let idx = profileActions.firstIndex(where: { $0.id == action.id }) {
                 profileActions[idx] = updated

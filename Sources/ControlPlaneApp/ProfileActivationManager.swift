@@ -70,6 +70,12 @@ actor ProfileActivationManager {
         }
 
         for action in actions where action.enabled && action.trigger == trigger {
+            // Trust-zone gate: skip actions whose minTrustLevel is higher than
+            // the profile's declared trustLevel. Untrusted < Unknown < Trusted.
+            guard profile.trustLevel >= action.minTrustLevel else {
+                log("Action \(action.id) [\(action.actionPluginID)] skipped for \"\(profile.name)\": profile trust=\(profile.trustLevel.rawValue) < required \(action.minTrustLevel.rawValue)", CPLogger.actions)
+                continue
+            }
             guard let plugin = await actionRegistry.plugin(for: action.actionPluginID) else {
                 log("Action plugin '\(action.actionPluginID)' not loaded — skipping action \(action.id)", CPLogger.actions)
                 continue

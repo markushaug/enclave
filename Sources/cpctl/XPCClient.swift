@@ -30,8 +30,8 @@ final class XPCClient {
 
     // MARK: - Profile CRUD
 
-    func createProfile(name: String, parentID: UUID? = nil, exclusive: Bool = false) async throws -> Profile {
-        let req = ProfileCreateRequest(name: name, parentID: parentID, exclusive: exclusive)
+    func createProfile(name: String, parentID: UUID? = nil, exclusive: Bool = false, trustLevel: TrustLevel = .unknown) async throws -> Profile {
+        let req = ProfileCreateRequest(name: name, parentID: parentID, exclusive: exclusive, trustLevel: trustLevel)
         return try await send(method: "profileCreate", body: req)
     }
 
@@ -39,8 +39,8 @@ final class XPCClient {
         return try await send(method: "profileGet", string1: id.uuidString)
     }
 
-    func updateProfile(id: UUID, name: String, parentID: UUID?, exclusive: Bool) async throws -> Profile {
-        let req = ProfileUpdateRequest(name: name, parentID: parentID, exclusive: exclusive)
+    func updateProfile(id: UUID, name: String, parentID: UUID?, exclusive: Bool, trustLevel: TrustLevel = .unknown) async throws -> Profile {
+        let req = ProfileUpdateRequest(name: name, parentID: parentID, exclusive: exclusive, trustLevel: trustLevel)
         return try await send(method: "profileUpdate", string1: id.uuidString, body: req)
     }
 
@@ -102,9 +102,10 @@ final class XPCClient {
         profileID: UUID,
         actionPluginID: String,
         trigger: ActionTrigger,
-        config: [String: String] = [:]
+        config: [String: String] = [:],
+        minTrustLevel: TrustLevel = .unknown
     ) async throws -> ProfileAction {
-        let req = ProfileActionCreateRequest(profileID: profileID, actionPluginID: actionPluginID, trigger: trigger, config: config)
+        let req = ProfileActionCreateRequest(profileID: profileID, actionPluginID: actionPluginID, trigger: trigger, config: config, minTrustLevel: minTrustLevel)
         return try await send(method: "profileActionCreate", body: req)
     }
 
@@ -112,8 +113,8 @@ final class XPCClient {
         return try await send(method: "profileActionGet", string1: id.uuidString)
     }
 
-    func updateProfileAction(id: UUID, actionPluginID: String, trigger: ActionTrigger, config: [String: String], enabled: Bool) async throws -> ProfileAction {
-        let req = ProfileActionUpdateRequest(actionPluginID: actionPluginID, trigger: trigger, config: config, enabled: enabled)
+    func updateProfileAction(id: UUID, actionPluginID: String, trigger: ActionTrigger, config: [String: String], minTrustLevel: TrustLevel = .unknown, enabled: Bool) async throws -> ProfileAction {
+        let req = ProfileActionUpdateRequest(actionPluginID: actionPluginID, trigger: trigger, config: config, minTrustLevel: minTrustLevel, enabled: enabled)
         return try await send(method: "profileActionUpdate", string1: id.uuidString, body: req)
     }
 

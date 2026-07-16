@@ -172,7 +172,8 @@ final class RequestHandler {
             name: req.name,
             parentID: req.parentID,
             exclusive: req.exclusive,
-            confidenceThreshold: req.confidenceThreshold
+            confidenceThreshold: req.confidenceThreshold,
+            trustLevel: req.trustLevel
         )
         return try encoder.encode(profile)
     }
@@ -184,7 +185,8 @@ final class RequestHandler {
             name: req.name,
             parentID: req.parentID,
             exclusive: req.exclusive,
-            confidenceThreshold: req.confidenceThreshold
+            confidenceThreshold: req.confidenceThreshold,
+            trustLevel: req.trustLevel
         )
         return try encoder.encode(profile)
     }
@@ -300,10 +302,11 @@ final class RequestHandler {
     private func profileActionCreate(body: Data) async throws -> Data {
         let req    = try decoder.decode(ProfileActionCreateRequest.self, from: body)
         let action = try await profileActions.create(
-            profileID:     req.profileID,
+            profileID:      req.profileID,
             actionPluginID: req.actionPluginID,
-            trigger:       req.trigger,
-            config:        req.config
+            trigger:        req.trigger,
+            config:         req.config,
+            minTrustLevel:  req.minTrustLevel
         )
         return try encoder.encode(action)
     }
@@ -315,6 +318,7 @@ final class RequestHandler {
             actionPluginID: req.actionPluginID,
             trigger:        req.trigger,
             config:         req.config,
+            minTrustLevel:  req.minTrustLevel,
             enabled:        req.enabled
         )
         return try encoder.encode(action)

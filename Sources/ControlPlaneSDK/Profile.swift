@@ -2,6 +2,12 @@ import Foundation
 
 /// A named state the system can be in. Multiple profiles can be active simultaneously
 /// unless `exclusive` is set, in which case activating this profile deactivates siblings.
+///
+/// Every profile carries a user-declared `trustLevel` (Trusted / Untrusted / Unknown).
+/// Actions can require a minimum trust level to run — this is how ControlPlane models
+/// "sensitive actions only fire in known-safe environments" without pretending to be
+/// a security product. The rules engine still computes an activation confidence score
+/// from matching rules; trust is orthogonal to that score.
 public struct Profile: Identifiable, Sendable, Equatable {
     public let id: UUID
     public var name: String
@@ -10,6 +16,8 @@ public struct Profile: Identifiable, Sendable, Equatable {
     /// Minimum summed rule-weight needed to activate this profile.
     /// Default 1.0 means a single rule with weight 1.0 activates it.
     public var confidenceThreshold: Double
+    /// The environment's declared trust classification. Default `.unknown`.
+    public var trustLevel: TrustLevel
     public let createdAt: Date
     public var updatedAt: Date
     /// When this profile most recently became active. Nil until first activation.
@@ -23,6 +31,7 @@ public struct Profile: Identifiable, Sendable, Equatable {
         parentID: UUID? = nil,
         exclusive: Bool = false,
         confidenceThreshold: Double = 1.0,
+        trustLevel: TrustLevel = .unknown,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
         lastActivatedAt: Date? = nil,
@@ -33,6 +42,7 @@ public struct Profile: Identifiable, Sendable, Equatable {
         self.parentID = parentID
         self.exclusive = exclusive
         self.confidenceThreshold = confidenceThreshold
+        self.trustLevel = trustLevel
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.lastActivatedAt = lastActivatedAt
@@ -40,11 +50,10 @@ public struct Profile: Identifiable, Sendable, Equatable {
     }
 }
 
-// Custom Codable so confidenceThreshold defaults to 1.0 when absent (e.g. responses
-// from an older backend that predates this field).
+// Custom Codable so newer fields default sanely when absent (e.g. older client/server).
 extension Profile: Codable {
     enum CodingKeys: String, CodingKey {
-        case id, name, parentID, exclusive, confidenceThreshold
+        case id, name, parentID, exclusive, confidenceThreshold, trustLevel
         case createdAt, updatedAt, lastActivatedAt, lastDeactivatedAt
     }
 
@@ -55,6 +64,7 @@ extension Profile: Codable {
         parentID            = try c.decodeIfPresent(UUID.self,   forKey: .parentID)
         exclusive           = try c.decode(Bool.self,   forKey: .exclusive)
         confidenceThreshold = try c.decodeIfPresent(Double.self, forKey: .confidenceThreshold) ?? 1.0
+        trustLevel          = try c.decodeIfPresent(TrustLevel.self, forKey: .trustLevel) ?? .unknown
         createdAt           = try c.decode(Date.self,   forKey: .createdAt)
         updatedAt           = try c.decode(Date.self,   forKey: .updatedAt)
         lastActivatedAt     = try c.decodeIfPresent(Date.self,   forKey: .lastActivatedAt)
@@ -70,17 +80,20 @@ public struct ProfileCreateRequest: Codable, Sendable {
     public var parentID: UUID?
     public var exclusive: Bool
     public var confidenceThreshold: Double
+    public var trustLevel: TrustLevel
 
     public init(
         name: String,
         parentID: UUID? = nil,
         exclusive: Bool = false,
-        confidenceThreshold: Double = 1.0
+        confidenceThreshold: Double = 1.0,
+        trustLevel: TrustLevel = .unknown
     ) {
         self.name = name
         self.parentID = parentID
         self.exclusive = exclusive
         self.confidenceThreshold = confidenceThreshold
+        self.trustLevel = trustLevel
     }
 }
 
@@ -91,16 +104,19 @@ public struct ProfileUpdateRequest: Codable, Sendable {
     public var parentID: UUID?
     public var exclusive: Bool
     public var confidenceThreshold: Double
+    public var trustLevel: TrustLevel
 
     public init(
         name: String,
         parentID: UUID? = nil,
         exclusive: Bool = false,
-        confidenceThreshold: Double = 1.0
+        confidenceThreshold: Double = 1.0,
+        trustLevel: TrustLevel = .unknown
     ) {
         self.name = name
         self.parentID = parentID
         self.exclusive = exclusive
         self.confidenceThreshold = confidenceThreshold
+        self.trustLevel = trustLevel
     }
 }

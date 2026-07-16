@@ -36,6 +36,7 @@ import ScreenSaverStartAction
 import LockKeychainAction
 import NetworkLocationAction
 import DefaultPrinterAction
+import OnePasswordLockAction
 
 /// Top-level coordinator. Owns the database, socket server, profile store,
 /// plugin loader, plugin registry, sensor coordinator, rule store, and rule engine.
@@ -128,6 +129,9 @@ final class Backend {
             await actionRegistry.register(LockKeychainAction())
             await actionRegistry.register(NetworkLocationAction())
             await actionRegistry.register(DefaultPrinterAction())
+            if OnePasswordLockAction.isApplicable() {
+                await actionRegistry.register(OnePasswordLockAction())
+            }
             if ToggleWiFiAction.isApplicable() {
                 await actionRegistry.register(ToggleWiFiAction())
             }
