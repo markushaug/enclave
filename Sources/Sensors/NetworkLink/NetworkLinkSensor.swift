@@ -10,7 +10,7 @@ public final class NetworkLinkSensor: BaseSensor {
     private var store: SCDynamicStore?
     private var rlSource: CFRunLoopSource?
 
-    public override required init() {
+    public required init() {
         super.init()
     }
 

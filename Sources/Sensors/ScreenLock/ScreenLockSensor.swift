@@ -10,7 +10,7 @@ public final class ScreenLockSensor: BaseSensor {
     private var unlockedObserver: NSObjectProtocol?
     private var locked = false
 
-    public override required init() {
+    public required init() {
         super.init()
     }
 

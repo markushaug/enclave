@@ -11,7 +11,7 @@ public final class RunningApplicationSensor: BaseSensor, DynamicKeySensor {
     private var launchObserver: NSObjectProtocol?
     private var terminateObserver: NSObjectProtocol?
 
-    public override required init() {
+    public required init() {
         super.init()
     }
 

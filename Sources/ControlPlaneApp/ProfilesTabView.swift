@@ -58,6 +58,14 @@ struct ProfilesTabView: View {
             List(store.profiles, id: \.id, selection: $selectedProfileID) { profile in
                 profileRow(profile)
                     .contextMenu {
+                        Button("Duplicate Profile") {
+                            Task {
+                                await store.duplicateProfile(profile)
+                            }
+                        }
+
+                        Divider()
+
                         Button("Delete Profile", role: .destructive) {
                             Task {
                                 await store.deleteProfile(profile)

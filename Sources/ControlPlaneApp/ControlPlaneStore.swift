@@ -166,6 +166,51 @@ final class ControlPlaneStore: ObservableObject {
         }
     }
 
+    func duplicateProfile(_ profile: Profile) async {
+        do {
+            let newName = "\(profile.name) (Copy)"
+            let newProfile = try await backend.profileStore.create(
+                name: newName,
+                parentID: profile.parentID,
+                exclusive: profile.exclusive,
+                confidenceThreshold: profile.confidenceThreshold
+            )
+            profiles.append(newProfile)
+
+            // Duplicate rules
+            let existingRules = rules(for: profile.id)
+            for r in existingRules {
+                _ = try await backend.ruleStore.create(
+                    name: r.name,
+                    profileID: newProfile.id,
+                    sensorID: r.sensorID,
+                    readingKey: r.readingKey,
+                    operatorID: r.operatorID,
+                    comparand: r.comparand,
+                    evaluatorID: r.evaluatorID,
+                    weight: r.weight,
+                    negate: r.negate
+                )
+            }
+
+            // Duplicate actions
+            let existingActions = actions(for: profile.id)
+            for a in existingActions {
+                _ = try await backend.profileActionStore.create(
+                    profileID: newProfile.id,
+                    actionPluginID: a.actionPluginID,
+                    trigger: a.trigger,
+                    config: a.config
+                )
+            }
+
+            // Reload all data to ensure local state reflects everything
+            await refresh()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     // MARK: - Rule CRUD
 
     func createRule(

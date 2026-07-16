@@ -37,7 +37,7 @@ public final class HostAvailabilitySensor: BaseSensor, DynamicKeySensor {
     private var discovered: [String: Set<String>] = [:]   // serviceType → device names
     private var monitoredKeys: Set<String> = []
 
-    public override required init() {
+    public required init() {
         super.init()
     }
 

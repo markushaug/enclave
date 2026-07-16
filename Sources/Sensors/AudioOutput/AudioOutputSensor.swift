@@ -24,7 +24,7 @@ public final class AudioOutputSensor: BaseSensor {
 
     private var listeningToProperty = false
 
-    public override required init() {
+    public required init() {
         super.init()
     }
 

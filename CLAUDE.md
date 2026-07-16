@@ -215,6 +215,7 @@ All new sensors extend `BaseSensor` (in `ControlPlaneSDK`). `BaseSensor` impleme
 | `IPAddressSensor` | `IPAddressSensor` | `com.controlplane.sensors.ipaddress` | Push | SCDynamicStore; reads `<iface>.ipv4`, `<iface>.ipv6`, `allAddresses` |
 | `DNSSensor` | `DNSSensor` | `com.controlplane.sensors.dns` | Push | SCDynamicStore; reads `searchDomains`, `servers`, `primaryDomain` |
 | `AudioOutputSensor` | `AudioOutputSensor` | `com.controlplane.sensors.audiooutput` | Push | CoreAudio; reads `outputDevice`, `outputDeviceUID` |
+| `LocationSensor` | `LocationSensor` | `com.controlplane.sensors.location` | Push | CoreLocation; reads `latitude`, `longitude`, `altitude`, `coordinate`, accuracy |
 | `LaptopLidSensor` | `LaptopLidSensor` | `com.controlplane.sensors.laptoplid` | Push | IOKit PM; reads `lidClosed`; `isApplicable()` checks `AppleClamshellExists` |
 | `TimeOfDaySensor` | `TimeOfDaySensor` | `com.controlplane.sensors.timeofday` | Poll (1 min) | Reads `hour`, `minute`, `time` (HH:mm), `dayOfWeek` |
 | `HostAvailabilitySensor` | `HostAvailabilitySensor` | `com.controlplane.sensors.hostavailability` | Push+Dynamic | SCNetworkReachability per hostname; keys are hostnames |

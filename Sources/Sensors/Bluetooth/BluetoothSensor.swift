@@ -24,7 +24,7 @@ public final class BluetoothSensor: BaseSensor, DynamicKeySensor {
     private var pollTask: Task<Void, Never>?
     private var monitoredKeys: Set<String> = []
 
-    public override required init() {
+    public required init() {
         super.init()
     }
 

@@ -373,14 +373,29 @@ struct CreateRuleView: View {
     /// Picker from the snapshot's known readings (non-dynamic sensors).
     private func staticKeyPicker(_ snap: SensorSnapshot) -> some View {
         Group {
-            Picker("Reading", selection: $readingKey) {
-                Text("Choose…").tag("")
-                ForEach(snap.readings, id: \.key) { r in
-                    HStack {
-                        Text(r.label)
-                        Text("(\(r.key))").font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Picker("Reading", selection: $readingKey) {
+                    Text("Choose…").tag("")
+                    ForEach(snap.readings, id: \.key) { r in
+                        HStack {
+                            Text(r.label)
+                            Text("(\(r.key))").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .tag(r.key)
                     }
-                    .tag(r.key)
+                }
+
+                if sensorID == "com.controlplane.sensors.location" && readingKey == "coordinate" {
+                    Button("Use Current Location") {
+                        if let coordinateReading = snap.readings.first(where: { $0.key == "coordinate" }) {
+                            if case .string(let val) = coordinateReading.value {
+                                comparandString = val
+                            } else {
+                                comparandString = coordinateReading.value.description
+                            }
+                        }
+                    }
+                    .controlSize(.small)
                 }
             }
             .onChange(of: readingKey) { _ in

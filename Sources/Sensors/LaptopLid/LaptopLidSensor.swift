@@ -30,7 +30,7 @@ public final class LaptopLidSensor: BaseSensor {
     private var notificationObject: io_object_t = 0
     private var lidClosed = false
 
-    public override required init() {
+    public required init() {
         super.init()
     }
 

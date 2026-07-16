@@ -13,7 +13,7 @@ public final class MountedVolumeSensor: BaseSensor {
     private var mountObserver: NSObjectProtocol?
     private var unmountObserver: NSObjectProtocol?
 
-    public override required init() {
+    public required init() {
         super.init()
     }
 

@@ -9,7 +9,7 @@ public final class ActiveApplicationSensor: BaseSensor {
 
     private var observer: NSObjectProtocol?
 
-    public override required init() {
+    public required init() {
         super.init()
     }
 

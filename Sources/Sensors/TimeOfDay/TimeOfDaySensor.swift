@@ -8,7 +8,7 @@ public final class TimeOfDaySensor: BaseSensor {
 
     private var timerTask: Task<Void, Never>?
 
-    public override required init() {
+    public required init() {
         super.init()
     }
 

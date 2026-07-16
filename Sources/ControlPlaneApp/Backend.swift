@@ -14,6 +14,7 @@ import NetworkLinkSensor
 import IPAddressSensor
 import DNSSensor
 import AudioOutputSensor
+import LocationSensor
 import LaptopLidSensor
 import TimeOfDaySensor
 import HostAvailabilitySensor
@@ -154,6 +155,7 @@ final class Backend {
             await registerSensor(IPAddressSensor())
             await registerSensor(DNSSensor())
             await registerSensor(AudioOutputSensor())
+            await registerSensor(LocationSensor())
             await registerSensor(TimeOfDaySensor())
             await registerSensor(HostAvailabilitySensor())
             if LaptopLidSensor.isApplicable() {

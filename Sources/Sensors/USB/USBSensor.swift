@@ -35,7 +35,7 @@ public final class USBSensor: BaseSensor, DynamicKeySensor {
     private var addedIterators:   [io_iterator_t] = []
     private var removedIterators: [io_iterator_t] = []
 
-    public override required init() {
+    public required init() {
         super.init()
     }
 

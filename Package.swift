@@ -23,6 +23,7 @@ let package = Package(
         .library(name: "IPAddressSensor",           targets: ["IPAddressSensor"]),
         .library(name: "DNSSensor",                 targets: ["DNSSensor"]),
         .library(name: "AudioOutputSensor",         targets: ["AudioOutputSensor"]),
+        .library(name: "LocationSensor",            targets: ["LocationSensor"]),
         .library(name: "LaptopLidSensor",           targets: ["LaptopLidSensor"]),
         .library(name: "TimeOfDaySensor",           targets: ["TimeOfDaySensor"]),
         .library(name: "HostAvailabilitySensor",    targets: ["HostAvailabilitySensor"]),
@@ -179,6 +180,14 @@ let package = Package(
             ]
         ),
         .target(
+            name: "LocationSensor",
+            dependencies: ["ControlPlaneSDK"],
+            path: "Sources/Sensors/Location",
+            linkerSettings: [
+                .linkedFramework("CoreLocation"),
+            ]
+        ),
+        .target(
             name: "LaptopLidSensor",
             dependencies: ["ControlPlaneSDK"],
             path: "Sources/Sensors/LaptopLid",
@@ -319,6 +328,7 @@ let package = Package(
                 "IPAddressSensor",
                 "DNSSensor",
                 "AudioOutputSensor",
+                "LocationSensor",
                 "LaptopLidSensor",
                 "TimeOfDaySensor",
                 "HostAvailabilitySensor",
