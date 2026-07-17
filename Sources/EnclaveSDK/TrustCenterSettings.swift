@@ -32,6 +32,7 @@ public struct TrustCenterSettings {
     public static let keyArpWatchEnabled        = "com.mhds.enclave.trustCenter.arpWatchEnabled"
     public static let keyDemoteOnInactive       = "com.mhds.enclave.trustCenter.demoteOnInactive"
     public static let keyIdleThresholdSeconds   = "com.mhds.enclave.trustCenter.idleThresholdSeconds"
+    public static let keyAlertsEnabled          = "com.mhds.enclave.trustCenter.alertsEnabled"
 
     // MARK: - Values
 
@@ -79,6 +80,14 @@ public struct TrustCenterSettings {
         // make the "inactive" reading fire constantly, and enormous values
         // don't render the feature useless.
         return max(30, min(raw, 24 * 60 * 60))
+    }
+
+    /// Master switch for user-visible alerts about posture-signal edges
+    /// (lid, screen lock, camera, ARP, inactivity) and trust transitions.
+    /// Default on — the whole point of Enclave surfacing these signals is
+    /// so users know when they fire.
+    public var alertsEnabled: Bool {
+        boolWithDefault(Self.keyAlertsEnabled, default: true)
     }
 
     // MARK: - Private

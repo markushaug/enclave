@@ -19,16 +19,51 @@ struct TrustCenterView: View {
     @AppStorage(TrustCenterSettings.keyDemoteOnArpAnomaly)    private var demoteOnArp       = false
     @AppStorage(TrustCenterSettings.keyDemoteOnInactive)      private var demoteOnInactive  = false
     @AppStorage(TrustCenterSettings.keyIdleThresholdSeconds)  private var idleThreshold     = 300
+    @AppStorage(TrustCenterSettings.keyAlertsEnabled)         private var alertsEnabled     = true
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 heroCard
+                alertsCard
                 signalsCard
                 arpCard
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+
+    // MARK: - Alerts
+
+    /// Master alerts toggle. Sits above the signals card so users can flip
+    /// notifications off without touching individual signal toggles — useful
+    /// for meetings or presentations where a lid-close banner would be
+    /// disruptive but you still want trust demotion to happen.
+    private var alertsCard: some View {
+        Card(title: "Alerts", symbol: "bell.badge") {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: alertsEnabled ? "bell.fill" : "bell.slash")
+                    .font(.title3)
+                    .foregroundStyle(alertsEnabled ? Color.accentColor : .secondary)
+                    .frame(width: 28)
+                    .padding(.top, 2)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Notify me when posture signals fire")
+                        .font(.body.weight(.medium))
+                    Text("Sends a macOS notification each time a signal starts or clears — e.g. \"📷 Camera became active\", \"💻 Lid closed\". Trust transitions also send notifications. Turning this off silences alerts but leaves the underlying posture behaviour running.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Toggle("", isOn: $alertsEnabled)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
         }
     }
 

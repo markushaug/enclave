@@ -31,9 +31,9 @@ struct OverviewView: View {
                     degradationCard
                 }
                 activeProfilesCard
-                if !store.guardrails.isEmpty {
-                    guardrailsCard
-                }
+                // Guardrails card intentionally omitted while the Guardrails
+                // sidebar entry is hidden. The engine still runs; we just
+                // don't surface a summary here.
                 nearMissCard
             }
             .padding(20)

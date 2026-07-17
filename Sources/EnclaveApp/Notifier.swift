@@ -41,17 +41,19 @@ enum Notifier {
 
     // MARK: - Trust transitions
 
-    /// Called by the backend when EffectiveTrust flips.
+    /// Called by the backend when EffectiveTrust flips. Gated by the master
+    /// alerts toggle in Trust Center.
     static func trustChanged(from: TrustLevel, to: TrustLevel) {
+        guard TrustCenterSettings.shared.alertsEnabled else { return }
         switch to {
         case .trusted:
             send(
-                title: "Environment is now Trusted",
+                title: "✅ Environment is now Trusted",
                 body: "Sensitive actions gated on trust will run."
             )
         case .untrusted:
             send(
-                title: "Environment is now Untrusted",
+                title: "⚠️ Environment is now Untrusted",
                 body: "Sensitive actions are blocked until the environment is safe again."
             )
         }
@@ -61,31 +63,59 @@ enum Notifier {
 
     /// Called by the backend when an individual posture-degradation reason
     /// turns on or off. `active` = the reason just became active (rising edge).
+    ///
+    /// Titles lead with an emoji so the notification is scannable at a glance
+    /// in Notification Center. Body copy always names *which* signal fired
+    /// (e.g. camera device name) when the reason carries that context.
+    ///
+    /// Gated by `TrustCenterSettings.alertsEnabled` — when the user turns
+    /// alerts off in Trust Center, this becomes a no-op.
     static func postureSignal(_ reason: EffectiveTrust.DegradationReason, active: Bool) {
+        guard TrustCenterSettings.shared.alertsEnabled else { return }
+
         let title: String
         let body: String
         switch reason {
         case .lidClosed:
-            title = active ? "Laptop lid closed" : "Laptop lid opened"
-            body  = active ? "Trust demoted while the lid is closed." : "Lid signal cleared."
-        case .screenLocked:
-            title = active ? "Screen locked" : "Screen unlocked"
-            body  = active ? "Trust demoted while the screen is locked." : "Screen-lock signal cleared."
-        case .cameraActive:
-            title = active ? "Camera turned on" : "Camera turned off"
-            body  = active ? "A process began capturing from the camera." : "Camera activity ended."
-        case .arpAnomaly:
-            title = active ? "Network ARP anomaly detected" : "ARP anomaly cleared"
+            title = active ? "💻 Lid closed" : "💻 Lid opened"
             body  = active
-                ? "The gateway MAC for this Wi-Fi network changed unexpectedly. Trust demoted."
-                : "The gateway MAC matches the recorded baseline again."
+                ? "Laptop lid became closed. Trust demoted."
+                : "Laptop lid became open. Lid signal cleared."
+        case .screenLocked:
+            title = active ? "🔒 Screen locked" : "🔓 Screen unlocked"
+            body  = active
+                ? "Screen became locked. Trust demoted."
+                : "Screen became unlocked. Signal cleared."
+        case .cameraActive:
+            title = active ? "📷 Camera became active" : "📷 Camera turned off"
+            body  = active
+                ? "\(activeCameraDescription()) is capturing now. Trust demoted."
+                : "Camera activity ended."
+        case .arpAnomaly:
+            title = active ? "🛰️ Network ARP anomaly" : "🛰️ ARP anomaly cleared"
+            body  = active
+                ? "Gateway MAC on this Wi-Fi network changed unexpectedly. Trust demoted."
+                : "Gateway MAC matches the recorded baseline again."
         case .inactive:
-            title = active ? "Mac has gone inactive" : "Mac is active again"
+            title = active ? "💤 Mac inactive" : "🖱️ Mac active"
             body  = active
                 ? "No keyboard or mouse input for a while. Trust demoted."
-                : "User input resumed. Inactivity signal cleared."
+                : "User input resumed. Inactivity cleared."
         }
         send(title: title, body: body)
+    }
+
+    /// Best-effort description of which camera device is currently active,
+    /// pulled straight from the CameraSensor's cached snapshot. Falls back to
+    /// a generic phrase if we can't reach the reading in time.
+    private static func activeCameraDescription() -> String {
+        // No sensor coordinator hook here to avoid actor hops — we consult a
+        // cached last-known reading maintained by Backend.postureCache.
+        // If the cache is empty, use a neutral phrase.
+        if let names = PostureCache.shared.activeCameraDevices, !names.isEmpty {
+            return names.joined(separator: ", ")
+        }
+        return "A camera"
     }
 
     // MARK: - Startup test

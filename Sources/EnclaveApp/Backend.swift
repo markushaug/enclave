@@ -153,6 +153,15 @@ final class Backend {
     private func updatePostureDegradation(from snapshots: [SensorSnapshot], active: [ActiveProfile]) {
         let settings = TrustCenterSettings.shared
 
+        // Refresh the enrichment cache used by Notifier for alert body text.
+        // We do this every tick regardless of whether posture demotion is on
+        // so the cache stays current if the user flips the toggle mid-session.
+        if let cameraSnap = snapshots.first(where: { $0.sensorID == "com.mhds.enclave.sensors.camera" }),
+           let devices = cameraSnap.readings.first(where: { $0.key == "activeDevices" }),
+           case .strings(let names) = devices.value {
+            PostureCache.shared.setActiveCameraDevices(names)
+        }
+
         applyPostureSignal(
             .lidClosed,
             enabled: settings.demoteOnLidClosed,
