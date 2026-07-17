@@ -17,6 +17,7 @@ struct PreferencesView: View {
     enum Section: String, CaseIterable, Identifiable {
         case overview
         case profiles
+        case places
         case guardrails
         case trustCenter
         case sensors
@@ -29,6 +30,7 @@ struct PreferencesView: View {
             switch self {
             case .overview:    return "Overview"
             case .profiles:    return "Profiles"
+            case .places:      return "Places"
             case .guardrails:  return "Guardrails"
             case .trustCenter: return "Trust Center"
             case .sensors:     return "Sensors"
@@ -41,6 +43,7 @@ struct PreferencesView: View {
             switch self {
             case .overview:    return "gauge.with.dots.needle.67percent"
             case .profiles:    return "person.2"
+            case .places:      return "mappin.and.ellipse"
             case .guardrails:  return "shield.lefthalf.filled"
             case .trustCenter: return "lock.shield.fill"
             case .sensors:     return "waveform.badge.magnifyingglass"
@@ -111,6 +114,7 @@ struct PreferencesView: View {
         switch selection ?? .overview {
         case .overview:    OverviewView(store: store)
         case .profiles:    ProfilesTabView(store: store)
+        case .places:      PlacesView(store: store)
         case .guardrails:  GuardrailsView(store: store)
         case .trustCenter: TrustCenterView(store: store)
         case .sensors:     SensorsTabView(store: store)

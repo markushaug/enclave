@@ -48,6 +48,7 @@ final class Backend {
     let profileStore: ProfileStore
     let ruleStore: RuleStore
     let guardrailStore: GuardrailStore
+    let placeStore: PlaceStore
     let pluginRegistry = PluginRegistry()
     let evaluatorRegistry = EvaluatorRegistry()
     let actionRegistry = ActionRegistry()
@@ -83,10 +84,17 @@ final class Backend {
         profileStore = ProfileStore(db: appDatabase)
         ruleStore = RuleStore(db: appDatabase)
         guardrailStore = GuardrailStore(db: appDatabase)
+        placeStore = PlaceStore(db: appDatabase)
     }
 
     func start() {
         log("Starting Enclave backend (pid \(ProcessInfo.processInfo.processIdentifier))", EnclaveLogger.general)
+
+        // Register the PlaceLookup bridge before any sensors start so the
+        // LocationSensor's first tick can already resolve currentPlace.
+        // Cache warmup is async; the sensor tolerates an empty list.
+        PlaceLookupBridge.shared.register(PlaceStoreLookupAdapter(placeStore))
+        Task { [placeStore] in await placeStore.warmCache() }
         locationAuthorizer.onAuthorized = { [weak self] in
             guard let self else { return }
             Task { await self.sensorCoordinator.refreshAllSensors() }
@@ -335,6 +343,7 @@ final class Backend {
             store: profileStore,
             rules: ruleStore,
             guardrails: guardrailStore,
+            places: placeStore,
             profileActions: profileActionStore,
             registry: pluginRegistry,
             evaluators: evaluatorRegistry,

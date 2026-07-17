@@ -59,15 +59,48 @@ public final class LocationSensor: BaseSensor {
             readings.append(SensorReading(key: "altitude", label: "Altitude (m)", value: .number(location.altitude)))
             readings.append(SensorReading(key: "horizontalAccuracy", label: "Horizontal Accuracy (m)", value: .number(location.horizontalAccuracy)))
             readings.append(SensorReading(key: "verticalAccuracy", label: "Vertical Accuracy (m)", value: .number(location.verticalAccuracy)))
-            
+
             // Also provide a combined string for easier rule matching if needed
             let coordString = String(format: "%.6f, %.6f", location.coordinate.latitude, location.coordinate.longitude)
             readings.append(SensorReading(key: "coordinate", label: "Coordinate", value: .string(coordString)))
+
+            // Resolve the current fix against user-defined places. `currentPlace`
+            // is the name of the closest place whose radius contains the fix,
+            // or the empty string if none match. Rules should prefer this over
+            // raw coordinate comparisons — it absorbs normal GPS drift.
+            let matched = matchPlace(latitude: location.coordinate.latitude,
+                                     longitude: location.coordinate.longitude)
+            readings.append(SensorReading(
+                key: "currentPlace",
+                label: "Current Place",
+                value: .string(matched?.name ?? "")
+            ))
         } else {
             locationLogger.debug("[LocationSensor] no location available yet")
+            // Emit empty currentPlace even without a fix so rules don't stay stuck.
+            readings.append(SensorReading(
+                key: "currentPlace",
+                label: "Current Place",
+                value: .string("")
+            ))
         }
 
         publishSnapshot(readings: readings, isActive: true)
+    }
+
+    /// Nearest place whose radius contains `(lat, lon)`, or nil.
+    /// Ties broken by smaller radius (more specific place wins).
+    private func matchPlace(latitude: Double, longitude: Double) -> Place? {
+        let places = PlaceLookupBridge.shared.allPlaces()
+        guard !places.isEmpty else { return nil }
+        return places
+            .filter { $0.contains(latitude: latitude, longitude: longitude) }
+            .min(by: { a, b in
+                let da = a.distance(toLatitude: latitude, longitude: longitude)
+                let db = b.distance(toLatitude: latitude, longitude: longitude)
+                if da == db { return a.radiusMetres < b.radiusMetres }
+                return da < db
+            })
     }
 }
 

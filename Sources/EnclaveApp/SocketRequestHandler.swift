@@ -7,6 +7,7 @@ final class RequestHandler {
     private let store:             ProfileStore
     private let rules:             RuleStore
     private let guardrails:        GuardrailStore
+    private let places:            PlaceStore
     private let profileActions:    ProfileActionStore
     private let registry:          PluginRegistry
     private let evaluators:        EvaluatorRegistry
@@ -33,6 +34,7 @@ final class RequestHandler {
         store:             ProfileStore,
         rules:             RuleStore,
         guardrails:        GuardrailStore,
+        places:            PlaceStore,
         profileActions:    ProfileActionStore,
         registry:          PluginRegistry,
         evaluators:        EvaluatorRegistry,
@@ -45,6 +47,7 @@ final class RequestHandler {
         self.store             = store
         self.rules             = rules
         self.guardrails        = guardrails
+        self.places            = places
         self.profileActions    = profileActions
         self.registry          = registry
         self.evaluators        = evaluators
@@ -126,6 +129,13 @@ final class RequestHandler {
 
         // Trust status
         case "effectiveTrustGet":     return try await effectiveTrustGet()
+
+        // Places
+        case "placeList":             return try await placeList()
+        case "placeGet":              return try await placeGet(id: s1(req))
+        case "placeCreate":           return try await placeCreate(body: b(req))
+        case "placeUpdate":           return try await placeUpdate(id: s1(req), body: b(req))
+        case "placeDelete":           try await placeDelete(id: s1(req)); return nil
 
         default:
             throw EnclaveError.invalidData("Unknown method: \(req.method)")
@@ -428,6 +438,48 @@ final class RequestHandler {
             "reasons": EffectiveTrust.shared.activeReasons.map(\.rawValue).sorted().joined(separator: ","),
         ]
         return try encoder.encode(payload)
+    }
+
+    // MARK: - Places
+
+    private func placeList() async throws -> Data {
+        try encoder.encode(try await places.list())
+    }
+
+    private func placeGet(id: String) async throws -> Data {
+        try encoder.encode(try await places.get(uuid(id)))
+    }
+
+    private func placeCreate(body: Data) async throws -> Data {
+        let req = try decoder.decode(PlaceCreateRequest.self, from: body)
+        let p = try await places.create(
+            name: req.name,
+            latitude: req.latitude,
+            longitude: req.longitude,
+            radiusMetres: req.radiusMetres
+        )
+        // Force a fresh evaluation so any rules referencing currentPlace
+        // pick up the newly-defined place immediately.
+        await backend.refreshDynamicSensorKeys()
+        return try encoder.encode(p)
+    }
+
+    private func placeUpdate(id: String, body: Data) async throws -> Data {
+        let req = try decoder.decode(PlaceUpdateRequest.self, from: body)
+        let p = try await places.update(
+            id: uuid(id),
+            name: req.name,
+            latitude: req.latitude,
+            longitude: req.longitude,
+            radiusMetres: req.radiusMetres
+        )
+        await backend.refreshDynamicSensorKeys()
+        return try encoder.encode(p)
+    }
+
+    private func placeDelete(id: String) async throws {
+        try await places.delete(uuid(id))
+        await backend.refreshDynamicSensorKeys()
     }
 
     // MARK: - Helpers

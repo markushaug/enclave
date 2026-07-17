@@ -14,6 +14,7 @@ final class EnclaveStore: ObservableObject {
     @Published var profiles: [Profile] = []
     @Published var rules: [Rule] = []
     @Published var guardrails: [Guardrail] = []
+    @Published var places: [Place] = []
     @Published var profileActions: [ProfileAction] = []
     @Published var snapshots: [SensorSnapshot] = []
     @Published var actionTypes: [ActionTypeInfo] = []
@@ -93,6 +94,9 @@ final class EnclaveStore: ObservableObject {
         catch { errorMessage = error.localizedDescription }
 
         do { guardrails = try await backend.guardrailStore.list() }
+        catch { errorMessage = error.localizedDescription }
+
+        do { places = try await backend.placeStore.list() }
         catch { errorMessage = error.localizedDescription }
 
         effectiveTrust = EffectiveTrust.shared.trust
@@ -444,6 +448,43 @@ final class EnclaveStore: ObservableObject {
             if let idx = guardrails.firstIndex(where: { $0.id == g.id }) {
                 guardrails[idx] = updated
             }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Place CRUD
+
+    func createPlace(name: String, latitude: Double, longitude: Double, radiusMetres: Double) async {
+        do {
+            let p = try await backend.placeStore.create(
+                name: name, latitude: latitude, longitude: longitude, radiusMetres: radiusMetres
+            )
+            places.append(p)
+            places.sort { $0.name < $1.name }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func updatePlace(_ p: Place, name: String, latitude: Double, longitude: Double, radiusMetres: Double) async {
+        do {
+            let updated = try await backend.placeStore.update(
+                id: p.id, name: name, latitude: latitude, longitude: longitude, radiusMetres: radiusMetres
+            )
+            if let idx = places.firstIndex(where: { $0.id == p.id }) {
+                places[idx] = updated
+                places.sort { $0.name < $1.name }
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func deletePlace(_ p: Place) async {
+        do {
+            try await backend.placeStore.delete(p.id)
+            places.removeAll { $0.id == p.id }
         } catch {
             errorMessage = error.localizedDescription
         }

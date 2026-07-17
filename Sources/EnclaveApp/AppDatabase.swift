@@ -181,6 +181,105 @@ final class AppDatabase {
             """)
         }
 
+        migrator.registerMigration("v10_places") { db in
+            // Named geographic locations with a fuzz radius. Referenced by
+            // rules via the LocationSensor's `currentPlace` reading — the
+            // sensor matches the current fix against every place and emits
+            // the nearest match's name.
+            try db.create(table: "places") { t in
+                t.column("id", .text).primaryKey()
+                t.column("name", .text).notNull()
+                t.column("latitude", .double).notNull()
+                t.column("longitude", .double).notNull()
+                t.column("radiusMetres", .double).notNull().defaults(to: 100)
+                t.column("createdAt", .text).notNull()
+                t.column("updatedAt", .text).notNull()
+            }
+            try db.create(index: "idx_places_name", on: "places",
+                          columns: ["name"], unique: true)
+        }
+
+        migrator.registerMigration("v11_migrate_location_rules") { db in
+            // Rewrite any existing rules that compared raw LocationSensor
+            // coordinates into place-based rules. Old comparands were
+            // effectively unmatchable due to floating-point drift; the
+            // migration creates a "Migrated Location N" place per unique
+            // coordinate with the default 100 m radius and points the rule
+            // at `currentPlace equals <name>`.
+            //
+            // Reads existing rules for sensor com.mhds.enclave.sensors.location
+            // whose readingKey is 'latitude', 'longitude', or 'coordinate'.
+            let iso = ISO8601DateFormatter()
+            let sensorID = "com.mhds.enclave.sensors.location"
+
+            struct RuleRow {
+                let id: String
+                let readingKey: String
+                let comparandType: String
+                let comparandValue: String
+                // Sibling readings for latitude+longitude pairs — filled in
+                // only when we can reconstruct a coordinate from the rule alone.
+            }
+
+            let rows: [Row] = try Row.fetchAll(db, sql: """
+                SELECT id, readingKey, comparandType, comparandValue
+                FROM rules
+                WHERE sensorId = ? AND readingKey IN ('latitude', 'longitude', 'coordinate')
+            """, arguments: [sensorID])
+
+            guard !rows.isEmpty else { return }
+
+            var counter = 1
+            for row in rows {
+                let ruleID: String = row["id"]
+                let readingKey: String = row["readingKey"]
+                let comparandValue: String = row["comparandValue"]
+
+                // Parse a coordinate out of the comparand. Rules keyed on
+                // `coordinate` store "lat, lon" strings; rules keyed on
+                // `latitude` or `longitude` store a single scalar and we
+                // can't reconstruct the missing half — those rules are
+                // unfixable, so we rewrite them to a placeholder place at
+                // (0,0). Users can edit the place afterwards.
+                var lat: Double = 0
+                var lon: Double = 0
+                if readingKey == "coordinate" {
+                    let parts = comparandValue
+                        .split(separator: ",")
+                        .map { $0.trimmingCharacters(in: .whitespaces) }
+                    if parts.count == 2,
+                       let a = Double(parts[0]),
+                       let b = Double(parts[1]) {
+                        lat = a; lon = b
+                    }
+                } else if readingKey == "latitude" {
+                    lat = Double(comparandValue) ?? 0
+                } else if readingKey == "longitude" {
+                    lon = Double(comparandValue) ?? 0
+                }
+
+                let placeName = "Migrated Location \(counter)"
+                counter += 1
+                let now = iso.string(from: Date())
+                let placeUUID = UUID().uuidString
+
+                try db.execute(sql: """
+                    INSERT INTO places (id, name, latitude, longitude, radiusMetres, createdAt, updatedAt)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, arguments: [placeUUID, placeName, lat, lon, 100, now, now])
+
+                try db.execute(sql: """
+                    UPDATE rules
+                       SET readingKey = 'currentPlace',
+                           operatorId = 'equals',
+                           comparandType = 'string',
+                           comparandValue = ?,
+                           updatedAt = ?
+                     WHERE id = ?
+                """, arguments: [placeName, now, ruleID])
+            }
+        }
+
         try migrator.migrate(dbQueue)
     }
 
