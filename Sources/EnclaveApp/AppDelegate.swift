@@ -124,15 +124,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateStatusIcon(_ active: [ActiveProfile]) {
         guard let button = statusItem?.button else { return }
-        // Use the live effective trust — not the max of declared trusts — so
-        // the icon reflects the same state everything else in the app does.
-        // If EffectiveTrust hasn't been primed yet (very early boot), fall
-        // back to the max-of-active heuristic.
-        let liveTrust = EffectiveTrust.shared.trust
-        let trust: TrustLevel = active.isEmpty ? liveTrust : liveTrust
-        applyStatusIcon(trust: trust)
-        // Compact profile-name label after the icon. Empty when nothing active.
-        button.title = active.isEmpty ? "" : " " + active.map(\.profile.name).joined(separator: ", ")
+        // Icon-only in the menu bar. Profile names are considered private and
+        // stay inside the app — see Preferences → Overview for the active list.
+        // The shield fill vs outline + colour is the sole trust indicator.
+        applyStatusIcon(trust: EffectiveTrust.shared.trust)
+        button.title = ""
+        _ = active  // still received via the observer for menu-header refresh
     }
 
     /// Refresh the header row of the status menu after a trust change that
@@ -146,13 +143,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Menu construction
 
-    /// Full menu rebuild. Called once on setup with an empty active set;
-    /// subsequent updates use `rebuildProfileSection` to patch the profile section.
+    /// Full menu rebuild. Called once on setup and never rebuilt in place
+    /// again — the trust header is patched by `refreshMenuHeader`, and the
+    /// menu no longer surfaces active profile names at all.
+    ///
+    /// Menu shape (top to bottom):
+    ///   • Trust header ("Trusted/Untrusted environment") with shield icon
+    ///   • separator
+    ///   • Run Action ▶ (submenu, populated dynamically)
+    ///   • Open Enclave…
+    ///   • separator
+    ///   • Quit Enclave
     private func buildMenu(active: [ActiveProfile]) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        // --- Header showing trust of current environment ---
+        // Trust header. This is the ONLY status information we surface in the
+        // dropdown — active profile names live inside the app so a glance at
+        // the menu bar doesn't leak which environment you're in.
         let trust = effectiveTrust(active)
         let headerItem = NSMenuItem(title: headerTitle(trust: trust, active: active), action: nil, keyEquivalent: "")
         headerItem.isEnabled = false
@@ -161,46 +169,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        // --- Profile section (dynamic, tag=1 items) ---
-        // The trailing separator has tag=2; rebuildProfileSection inserts items above it.
-        let profileHeader = NSMenuItem(title: "ACTIVE PROFILES", action: nil, keyEquivalent: "")
-        profileHeader.isEnabled = false
-        profileHeader.attributedTitle = NSAttributedString(
-            string: "ACTIVE PROFILES",
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ]
-        )
-        menu.addItem(profileHeader)
-
-        // Insertion anchor for profile items.
-        let anchor = NSMenuItem.separator()
-        anchor.tag = 2
-        anchor.isHidden = true
-        menu.addItem(anchor)
-
-        // Insert initial profile section items (tag=1) above the anchor.
-        if active.isEmpty {
-            let item = NSMenuItem(title: "No active profile", action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            item.tag = 1
-            menu.insertItem(item, at: menu.index(of: anchor))
-        } else {
-            for (offset, ap) in active.enumerated() {
-                menu.insertItem(activeProfileItem(ap), at: menu.index(of: anchor) + offset)
-            }
-        }
-
-        menu.addItem(.separator())
-
-        // --- Run Action flyout ---
+        // Run Action flyout — populated by rebuildRunActionsMenu().
         let runItem = NSMenuItem(title: "Run Action", action: nil, keyEquivalent: "")
         runItem.submenu = NSMenu(title: "Run Action")
         runActionsMenuItem = runItem
         menu.addItem(runItem)
 
-        // --- Preferences + Quit ---
         menu.addItem(
             NSMenuItem(title: "Open Enclave…",
                        action: #selector(openPreferences),
@@ -234,28 +208,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return NSImage(systemSymbolName: trust.symbolName,
                        accessibilityDescription: trust.displayName)?
             .withSymbolConfiguration(config)
-    }
-
-    private func activeProfileItem(_ ap: ActiveProfile) -> NSMenuItem {
-        let item = NSMenuItem(title: ap.profile.name, action: nil, keyEquivalent: "")
-        item.tag = 1
-        item.isEnabled = false
-        item.image = trustIcon(ap.profile.trustLevel)
-
-        // Attributed title with a subtle confidence value.
-        let attributed = NSMutableAttributedString(
-            string: ap.profile.name,
-            attributes: [.font: NSFont.menuFont(ofSize: 0)]
-        )
-        attributed.append(NSAttributedString(
-            string: String(format: "  %.2f", ap.confidence),
-            attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ]
-        ))
-        item.attributedTitle = attributed
-        return item
     }
 
     // MARK: - Run Actions submenu
@@ -327,39 +279,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Profile section rebuild
+    // MARK: - Menu state refresh
 
-    /// Called whenever the active set changes. Rebuilds only the dynamic parts:
-    /// the status-item icon/title and the profile items between the section header
-    /// and the anchor separator.
+    /// Called whenever the active-profile set changes. Repaints the status
+    /// icon and freshens the trust header inside the dropdown. Profile names
+    /// are intentionally not surfaced in the menu bar UI.
     private func rebuildProfileSection(_ active: [ActiveProfile]) {
         updateStatusIcon(active)
-
-        guard let menu = statusItem?.menu else { return }
-
-        // Update the header line at the top of the menu (first non-separator item).
-        if let header = menu.items.first {
-            let trust = effectiveTrust(active)
-            header.title = headerTitle(trust: trust, active: active)
-            header.image = trustIcon(trust)
-        }
-
-        // Remove existing profile items (tag=1).
-        menu.items.filter { $0.tag == 1 }.forEach { menu.removeItem($0) }
-
-        // Insert new profile items above the anchor (tag=2).
-        guard let anchorIndex = menu.items.firstIndex(where: { $0.tag == 2 }) else { return }
-
-        if active.isEmpty {
-            let item = NSMenuItem(title: "No active profile", action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            item.tag = 1
-            menu.insertItem(item, at: anchorIndex)
-        } else {
-            for (offset, ap) in active.enumerated() {
-                menu.insertItem(activeProfileItem(ap), at: anchorIndex + offset)
-            }
-        }
+        refreshMenuHeader()
     }
 
     // MARK: - Actions
