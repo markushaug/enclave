@@ -1,13 +1,38 @@
 import SwiftUI
 import EnclaveSDK
 
-/// Manage global guardrails — always-on triggers that fire an action when a
-/// sensor condition first becomes true. Independent of profiles.
+/// Manage global guardrails — always-on triggers that fire an action when the
+/// environment's effective trust flips. Independent of profiles.
+///
+/// Editing model: a single sheet drives both "create" and "edit". The
+/// `editorTarget` state carries an optional descriptor: `.new` opens the
+/// sheet with empty fields, `.existing(g)` opens it pre-filled and saves in place.
 struct GuardrailsView: View {
 
     @ObservedObject var store: EnclaveStore
-    @State private var showingCreate = false
     @State private var selectedID: UUID?
+    @State private var editorTarget: EditorTarget?
+
+    /// Discriminator for the shared create/edit sheet.
+    /// Using an enum with `Identifiable` conformance lets us drive the sheet
+    /// with `item:` rather than a Bool, which avoids stale-state races when
+    /// the user closes and re-opens the editor quickly.
+    private enum EditorTarget: Identifiable {
+        case new
+        case existing(Guardrail)
+
+        var id: String {
+            switch self {
+            case .new: return "new"
+            case .existing(let g): return g.id.uuidString
+            }
+        }
+
+        var guardrail: Guardrail? {
+            if case .existing(let g) = self { return g }
+            return nil
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,9 +44,12 @@ struct GuardrailsView: View {
                 list
             }
         }
-        .sheet(isPresented: $showingCreate) {
-            CreateGuardrailView(store: store) { newID in
-                selectedID = newID
+        .sheet(item: $editorTarget) { target in
+            CreateGuardrailView(
+                store: store,
+                existing: target.guardrail
+            ) { savedID in
+                selectedID = savedID
             }
         }
     }
@@ -36,13 +64,13 @@ struct GuardrailsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Guardrails")
                     .font(.title2.weight(.semibold))
-                Text("Global triggers that fire an action when a sensor condition first becomes true.")
+                Text("Actions that fire when the environment's trust level flips.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             Button {
-                showingCreate = true
+                editorTarget = .new
             } label: {
                 Label("New Guardrail", systemImage: "plus")
             }
@@ -61,12 +89,12 @@ struct GuardrailsView: View {
                 .foregroundStyle(.secondary)
             Text("No guardrails yet")
                 .font(.title3.weight(.semibold))
-            Text("Add one to react instantly when your lid closes, a camera turns on, or an unknown device connects.")
+            Text("Add one to react instantly when the environment becomes Trusted or Untrusted.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 380)
             Button {
-                showingCreate = true
+                editorTarget = .new
             } label: {
                 Label("New Guardrail", systemImage: "plus")
             }
@@ -82,7 +110,14 @@ struct GuardrailsView: View {
     private var list: some View {
         List(store.guardrails, id: \.id, selection: $selectedID) { g in
             row(g)
+                // Double-click opens the editor. This is the primary edit
+                // affordance because it matches how users edit rows in
+                // Finder / Contacts / most macOS list-detail apps.
+                .onTapGesture(count: 2) {
+                    editorTarget = .existing(g)
+                }
                 .contextMenu {
+                    Button("Edit…") { editorTarget = .existing(g) }
                     Button(g.enabled ? "Disable" : "Enable") {
                         Task { await store.setGuardrailEnabled(g, enabled: !g.enabled) }
                     }
@@ -117,6 +152,17 @@ struct GuardrailsView: View {
 
             Spacer()
 
+            // Explicit edit button on hover-visible area so users who don't
+            // discover double-click still have an obvious affordance.
+            Button {
+                editorTarget = .existing(g)
+            } label: {
+                Image(systemName: "pencil")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .help("Edit guardrail")
+
             Toggle("", isOn: Binding(
                 get: { g.enabled },
                 set: { on in Task { await store.setGuardrailEnabled(g, enabled: on) } }
@@ -126,6 +172,7 @@ struct GuardrailsView: View {
             .labelsHidden()
         }
         .padding(.vertical, 4)
+        .contentShape(Rectangle())  // full-row hit target for double-click
     }
 
     private func triggerColor(_ trigger: GuardrailTrigger) -> Color {

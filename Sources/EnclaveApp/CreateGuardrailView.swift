@@ -1,18 +1,26 @@
 import SwiftUI
 import EnclaveSDK
 
-/// Sheet for creating a new trust-transition guardrail.
+/// Sheet for creating or editing a trust-transition guardrail.
 ///
 /// Reduced to three concerns:
 ///   1. When — Becomes Trusted / Becomes Untrusted.
 ///   2. Do   — pick an action plugin.
 ///   3. Configure — fill in the plugin's config fields.
 ///
-/// No sensor picker, no comparand, no separate trust gate. The trigger IS the trust condition.
+/// No sensor picker, no comparand, no separate trust gate. The trigger IS the
+/// trust condition.
+///
+/// The same view backs both flows: pass `existing: nil` for create, or a
+/// concrete `Guardrail` to edit. The button label and dismiss action change
+/// accordingly; everything else is shared.
 struct CreateGuardrailView: View {
 
     @ObservedObject var store: EnclaveStore
-    let onCreated: (UUID) -> Void
+    /// If non-nil, the sheet edits this guardrail in place instead of creating.
+    let existing: Guardrail?
+    /// Called after a successful save with the resulting guardrail's ID.
+    let onSaved: (UUID) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -30,9 +38,11 @@ struct CreateGuardrailView: View {
         && !actionPluginID.isEmpty
     }
 
+    private var isEditing: Bool { existing != nil }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("New Guardrail")
+            Text(isEditing ? "Edit Guardrail" : "New Guardrail")
                 .font(.title2.weight(.semibold))
                 .padding(.top, 20)
                 .padding(.horizontal, 20)
@@ -59,10 +69,14 @@ struct CreateGuardrailView: View {
                             Text(t.displayName).tag(t.id)
                         }
                     }
-                    .onChange(of: actionPluginID) { _ in
-                        actionConfig = [:]
-                        for d in selectedActionType?.configDescriptors ?? [] {
-                            if let def = d.defaultValue { actionConfig[d.key] = def }
+                    .onChange(of: actionPluginID) { newValue in
+                        // Only reset config on genuine user changes — don't
+                        // wipe the values we just loaded from `existing`.
+                        if newValue != existing?.actionPluginID {
+                            actionConfig = [:]
+                            for d in selectedActionType?.configDescriptors ?? [] {
+                                if let def = d.defaultValue { actionConfig[d.key] = def }
+                            }
                         }
                     }
 
@@ -92,7 +106,7 @@ struct CreateGuardrailView: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Create") { save() }
+                Button(isEditing ? "Save" : "Create") { save() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
                     .disabled(!canSave)
@@ -100,18 +114,42 @@ struct CreateGuardrailView: View {
             .padding()
         }
         .frame(width: 560, height: 480)
+        .onAppear(perform: loadExisting)
+    }
+
+    /// Populate all fields from `existing` on first appearance. No-op for create.
+    private func loadExisting() {
+        guard let g = existing else { return }
+        name           = g.name
+        trigger        = g.trigger
+        actionPluginID = g.actionPluginID
+        actionConfig   = g.actionConfig
     }
 
     private func save() {
+        let trimmedName = name.trimmingCharacters(in: .whitespaces)
+        let cleanedConfig = actionConfig.filter { !$0.value.isEmpty }
+
         Task {
-            await store.createGuardrail(
-                name: name.trimmingCharacters(in: .whitespaces),
-                trigger: trigger,
-                actionPluginID: actionPluginID,
-                actionConfig: actionConfig.filter { !$0.value.isEmpty }
-            )
-            if let last = store.guardrails.last {
-                onCreated(last.id)
+            if let existing {
+                await store.updateGuardrail(
+                    existing,
+                    name: trimmedName,
+                    trigger: trigger,
+                    actionPluginID: actionPluginID,
+                    actionConfig: cleanedConfig
+                )
+                onSaved(existing.id)
+            } else {
+                await store.createGuardrail(
+                    name: trimmedName,
+                    trigger: trigger,
+                    actionPluginID: actionPluginID,
+                    actionConfig: cleanedConfig
+                )
+                if let last = store.guardrails.last {
+                    onSaved(last.id)
+                }
             }
             dismiss()
         }

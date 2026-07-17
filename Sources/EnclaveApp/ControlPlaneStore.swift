@@ -426,6 +426,29 @@ final class EnclaveStore: ObservableObject {
         }
     }
 
+    /// Full edit — replace name / trigger / action / config on an existing guardrail.
+    /// Preserves `enabled` and timestamps; the store bumps `updatedAt` internally.
+    func updateGuardrail(
+        _ g: Guardrail,
+        name: String,
+        trigger: GuardrailTrigger,
+        actionPluginID: String,
+        actionConfig: [String: String]
+    ) async {
+        do {
+            let updated = try await backend.guardrailStore.update(
+                id: g.id, name: name, trigger: trigger,
+                actionPluginID: actionPluginID, actionConfig: actionConfig,
+                enabled: g.enabled
+            )
+            if let idx = guardrails.firstIndex(where: { $0.id == g.id }) {
+                guardrails[idx] = updated
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     // MARK: - Derived helpers
 
     func rules(for profileID: UUID) -> [Rule] {
