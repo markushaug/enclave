@@ -1,10 +1,10 @@
 import Foundation
 import AppKit
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class MountVolumeAction: BaseAction {
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.mountvolume" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.mountvolume" }
     public override var pluginDisplayName: String { "Mount Volume" }
     public override var pluginVersion: String     { "1.0.0" }
 

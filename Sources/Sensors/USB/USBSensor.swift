@@ -1,6 +1,6 @@
 import Foundation
 import IOKit
-import ControlPlaneSDK
+import EnclaveSDK
 
 // MARK: - C-level callbacks (no captures allowed)
 
@@ -18,7 +18,7 @@ private func usbDeviceRemoved(_ refCon: UnsafeMutableRawPointer?, _ iterator: io
 
 public final class USBSensor: BaseSensor, DynamicKeySensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.usb" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.usb" }
     public override var pluginDisplayName: String { "USB Device" }
 
     private struct USBDevice {

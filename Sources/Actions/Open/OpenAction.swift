@@ -1,10 +1,10 @@
 import Foundation
 import AppKit
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class OpenAction: BaseAction {
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.open" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.open" }
     public override var pluginDisplayName: String { "Open File or Application" }
     public override var pluginVersion: String     { "1.0.0" }
 

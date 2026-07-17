@@ -1,10 +1,10 @@
 import Foundation
 import SystemConfiguration
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class DNSSensor: BaseSensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.dns" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.dns" }
     public override var pluginDisplayName: String { "DNS" }
 
     private var store: SCDynamicStore?
@@ -24,7 +24,7 @@ public final class DNSSensor: BaseSensor {
         )
         store = SCDynamicStoreCreate(
             nil,
-            "com.controlplane.dns" as CFString,
+            "com.mhds.enclave.dns" as CFString,
             { _, _, info in
                 guard let info else { return }
                 Unmanaged<DNSSensor>.fromOpaque(info).takeUnretainedValue().refreshSnapshot()

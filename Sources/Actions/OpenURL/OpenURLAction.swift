@@ -1,10 +1,10 @@
 import Foundation
 import AppKit
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class OpenURLAction: BaseAction {
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.openurl" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.openurl" }
     public override var pluginDisplayName: String { "Open URL" }
     public override var pluginVersion: String     { "1.0.0" }
 

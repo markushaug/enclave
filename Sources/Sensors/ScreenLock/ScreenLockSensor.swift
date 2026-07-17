@@ -1,9 +1,9 @@
 import Foundation
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class ScreenLockSensor: BaseSensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.screenlock" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.screenlock" }
     public override var pluginDisplayName: String { "Screen Lock" }
 
     private var lockedObserver: NSObjectProtocol?

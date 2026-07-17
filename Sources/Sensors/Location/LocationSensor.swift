@@ -1,15 +1,15 @@
 import Foundation
 import CoreLocation
-import ControlPlaneSDK
+import EnclaveSDK
 import os
 
-private let locationLogger = Logger(subsystem: "com.controlplane.app", category: "LocationSensor")
+private let locationLogger = Logger(subsystem: "com.mhds.enclave.app", category: "LocationSensor")
 
 /// Sensor that observes the current geographical location using Core Location.
 ///
 /// Emits: latitude, longitude, altitude, horizontalAccuracy, verticalAccuracy.
 public final class LocationSensor: BaseSensor {
-    public override var pluginIdentifier: String { "com.controlplane.sensors.location" }
+    public override var pluginIdentifier: String { "com.mhds.enclave.sensors.location" }
     public override var pluginDisplayName: String { "Location" }
 
     private var locationManager: CLLocationManager?

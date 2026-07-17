@@ -1,9 +1,9 @@
 import Foundation
 import IOBluetooth
-import ControlPlaneSDK
+import EnclaveSDK
 import os
 
-private let btLogger = Logger(subsystem: "com.controlplane.app", category: "BluetoothSensor")
+private let btLogger = Logger(subsystem: "com.mhds.enclave.app", category: "BluetoothSensor")
 
 /// Sensor that observes Bluetooth hardware state using IOBluetooth.
 ///
@@ -15,7 +15,7 @@ private let btLogger = Logger(subsystem: "com.controlplane.app", category: "Blue
 /// the poll loop is stopped, eliminating unnecessary background wakeups.
 public final class BluetoothSensor: BaseSensor, DynamicKeySensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.bluetooth" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.bluetooth" }
     public override var pluginDisplayName: String { "Bluetooth" }
 
     private var connectNotification: IOBluetoothUserNotification?

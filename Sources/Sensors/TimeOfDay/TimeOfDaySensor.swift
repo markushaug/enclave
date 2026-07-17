@@ -1,9 +1,9 @@
 import Foundation
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class TimeOfDaySensor: BaseSensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.timeofday" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.timeofday" }
     public override var pluginDisplayName: String { "Time of Day" }
 
     private var timerTask: Task<Void, Never>?

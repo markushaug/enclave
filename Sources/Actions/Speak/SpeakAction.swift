@@ -1,10 +1,10 @@
 import Foundation
 import AVFoundation
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class SpeakAction: BaseAction {
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.speak" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.speak" }
     public override var pluginDisplayName: String { "Speak Text" }
     public override var pluginVersion: String     { "1.0.0" }
 

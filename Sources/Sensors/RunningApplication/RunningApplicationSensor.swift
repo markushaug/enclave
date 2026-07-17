@@ -1,10 +1,10 @@
 import Foundation
 import AppKit
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class RunningApplicationSensor: BaseSensor, DynamicKeySensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.runningapplication" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.runningapplication" }
     public override var pluginDisplayName: String { "Running Application" }
 
     private var watchedIDs: [String] = []

@@ -1,7 +1,7 @@
 import Foundation
 import IOKit
 import IOKit.ps
-import ControlPlaneSDK
+import EnclaveSDK
 
 // MARK: - C callback (must be a free function — no captures allowed)
 
@@ -17,7 +17,7 @@ private func powerSourceChanged(_ context: UnsafeMutableRawPointer?) {
 /// source changes (adapter plugged/unplugged, charge level crosses thresholds).
 public final class PowerSensor: NSObject, SensorPlugin, PushSensor {
 
-    public var pluginIdentifier: String { "com.controlplane.sensors.power" }
+    public var pluginIdentifier: String { "com.mhds.enclave.sensors.power" }
     public var pluginDisplayName: String { "Power Source" }
     public var pluginVersion: String { "1.0.0" }
     public var pluginCategory: String { "sensor" }
@@ -122,7 +122,7 @@ public final class PowerSensor: NSObject, SensorPlugin, PushSensor {
     // MARK: - Helpers
 
     private static var inactive: SensorSnapshot {
-        SensorSnapshot(sensorID: "com.controlplane.sensors.power",
+        SensorSnapshot(sensorID: "com.mhds.enclave.sensors.power",
                        displayName: "Power Source", readings: [], isActive: false)
     }
 }

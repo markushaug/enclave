@@ -1,6 +1,6 @@
 import AppKit
 import CoreGraphics
-import ControlPlaneSDK
+import EnclaveSDK
 
 // MARK: - C callback (must be a free function — no captures allowed)
 
@@ -26,7 +26,7 @@ private func displayReconfigured(
 ///   readingKey: "externalCount"      operator: >=       comparand: 1
 public final class MonitorSensor: NSObject, SensorPlugin, PushSensor {
 
-    public var pluginIdentifier: String { "com.controlplane.sensors.monitor" }
+    public var pluginIdentifier: String { "com.mhds.enclave.sensors.monitor" }
     public var pluginDisplayName: String { "Monitors" }
     public var pluginVersion: String { "1.0.0" }
     public var pluginCategory: String { "sensor" }
@@ -120,7 +120,7 @@ public final class MonitorSensor: NSObject, SensorPlugin, PushSensor {
     // MARK: - Helpers
 
     private static var inactive: SensorSnapshot {
-        SensorSnapshot(sensorID: "com.controlplane.sensors.monitor",
+        SensorSnapshot(sensorID: "com.mhds.enclave.sensors.monitor",
                        displayName: "Monitors", readings: [], isActive: false)
     }
 }

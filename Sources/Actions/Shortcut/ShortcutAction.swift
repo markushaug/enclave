@@ -1,5 +1,5 @@
 import Foundation
-import ControlPlaneSDK
+import EnclaveSDK
 
 /// Action plugin that runs a macOS Shortcut by its stable UUID.
 ///
@@ -16,9 +16,9 @@ public final class ShortcutAction: BaseAction {
     public static let keyShortcutID   = "shortcutID"
     public static let keyShortcutName = "shortcutName"
 
-    // MARK: - ControlPlanePlugin
+    // MARK: - EnclavePlugin
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.shortcut" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.shortcut" }
     public override var pluginDisplayName: String { "Run Shortcut" }
     public override var pluginVersion: String     { "1.0.0" }
 

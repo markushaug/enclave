@@ -1,13 +1,13 @@
 import Foundation
 import IOKit
 import IOKit.pwr_mgt
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class PreventDisplaySleepAction: BaseAction {
 
     private static var assertionID: IOPMAssertionID = 0
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.preventdisplaysleep" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.preventdisplaysleep" }
     public override var pluginDisplayName: String { "Prevent Display Sleep" }
     public override var pluginVersion: String     { "1.0.0" }
 
@@ -25,7 +25,7 @@ public final class PreventDisplaySleepAction: BaseAction {
             let result = IOPMAssertionCreateWithName(
                 kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
                 IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                "ControlPlane: Prevent Display Sleep" as CFString,
+                "Enclave: Prevent Display Sleep" as CFString,
                 &id
             )
             if result == kIOReturnSuccess {
@@ -62,7 +62,7 @@ public final class PreventSystemSleepAction: BaseAction {
 
     private static var assertionID: IOPMAssertionID = 0
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.preventsystemsleep" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.preventsystemsleep" }
     public override var pluginDisplayName: String { "Prevent System Sleep" }
     public override var pluginVersion: String     { "1.0.0" }
 
@@ -80,7 +80,7 @@ public final class PreventSystemSleepAction: BaseAction {
             let result = IOPMAssertionCreateWithName(
                 kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
                 IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                "ControlPlane: Prevent System Sleep" as CFString,
+                "Enclave: Prevent System Sleep" as CFString,
                 &id
             )
             if result == kIOReturnSuccess {

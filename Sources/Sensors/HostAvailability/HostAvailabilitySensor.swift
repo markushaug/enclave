@@ -1,8 +1,8 @@
 import Foundation
-import ControlPlaneSDK
+import EnclaveSDK
 import os
 
-private let haLogger = Logger(subsystem: "com.controlplane.app", category: "HostAvailabilitySensor")
+private let haLogger = Logger(subsystem: "com.mhds.enclave.app", category: "HostAvailabilitySensor")
 
 /// Sensor that detects whether local-network devices are present by browsing
 /// Bonjour/mDNS service advertisements — the same mechanism that causes devices
@@ -17,7 +17,7 @@ private let haLogger = Logger(subsystem: "com.controlplane.app", category: "Host
 /// to the rule engine via onSnapshotChanged whenever a device appears or disappears.
 public final class HostAvailabilitySensor: BaseSensor, DynamicKeySensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.hostavailability" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.hostavailability" }
     public override var pluginDisplayName: String { "Host Availability" }
 
     // Service types to browse — covers the broadest set of Finder-visible devices.

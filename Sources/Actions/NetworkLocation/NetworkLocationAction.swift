@@ -1,9 +1,9 @@
 import Foundation
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class NetworkLocationAction: BaseAction {
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.networklocation" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.networklocation" }
     public override var pluginDisplayName: String { "Switch Network Location" }
     public override var pluginVersion: String     { "1.0.0" }
 

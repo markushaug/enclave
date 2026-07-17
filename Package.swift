@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "ControlPlane",
+    name: "Enclave",
     platforms: [.macOS(.v14)],
     products: [
         // Core SDK — shared types and protocols used by every target
-        .library(name: "ControlPlaneSDK", targets: ["ControlPlaneSDK"]),
+        .library(name: "EnclaveSDK", targets: ["EnclaveSDK"]),
 
         // Sensor plugins  (Sources/Sensors/<Name>/)
         .library(name: "WiFiSensor",               targets: ["WiFiSensor"]),
@@ -27,6 +27,8 @@ let package = Package(
         .library(name: "LaptopLidSensor",           targets: ["LaptopLidSensor"]),
         .library(name: "TimeOfDaySensor",           targets: ["TimeOfDaySensor"]),
         .library(name: "HostAvailabilitySensor",    targets: ["HostAvailabilitySensor"]),
+        .library(name: "CameraSensor",              targets: ["CameraSensor"]),
+        .library(name: "ArpWatchSensor",            targets: ["ArpWatchSensor"]),
 
         // Evaluator plugins  (Sources/Evaluators/<Name>/)
         .library(name: "BuiltinEvaluator", targets: ["BuiltinEvaluator"]),
@@ -52,8 +54,8 @@ let package = Package(
         .library(name: "OnePasswordLockAction",    targets: ["OnePasswordLockAction"]),
 
         // Executables
-        .executable(name: "ControlPlane", targets: ["ControlPlaneApp"]),
-        .executable(name: "cpctl",        targets: ["cpctl"]),
+        .executable(name: "Enclave",     targets: ["EnclaveApp"]),
+        .executable(name: "enclavectl",  targets: ["enclavectl"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.3.0"),
@@ -64,8 +66,8 @@ let package = Package(
         // MARK: - Core SDK
 
         .target(
-            name: "ControlPlaneSDK",
-            path: "Sources/ControlPlaneSDK",
+            name: "EnclaveSDK",
+            path: "Sources/EnclaveSDK",
             linkerSettings: [
                 .linkedFramework("SystemConfiguration"),
             ]
@@ -75,7 +77,7 @@ let package = Package(
 
         .target(
             name: "WiFiSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/WiFi",
             linkerSettings: [
                 .linkedFramework("CoreWLAN"),
@@ -83,12 +85,12 @@ let package = Package(
         ),
         .target(
             name: "FilePresenceSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/FilePresence"
         ),
         .target(
             name: "PowerSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/Power",
             linkerSettings: [
                 .linkedFramework("IOKit"),
@@ -96,7 +98,7 @@ let package = Package(
         ),
         .target(
             name: "MonitorSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/Monitor",
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -105,7 +107,7 @@ let package = Package(
         ),
         .target(
             name: "ActiveApplicationSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/ActiveApplication",
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -113,7 +115,7 @@ let package = Package(
         ),
         .target(
             name: "RunningApplicationSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/RunningApplication",
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -121,7 +123,7 @@ let package = Package(
         ),
         .target(
             name: "MountedVolumeSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/MountedVolume",
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -129,12 +131,12 @@ let package = Package(
         ),
         .target(
             name: "ScreenLockSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/ScreenLock"
         ),
         .target(
             name: "USBSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/USB",
             linkerSettings: [
                 .linkedFramework("IOKit"),
@@ -142,7 +144,7 @@ let package = Package(
         ),
         .target(
             name: "BluetoothSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/Bluetooth",
             linkerSettings: [
                 .linkedFramework("IOBluetooth"),
@@ -150,7 +152,7 @@ let package = Package(
         ),
         .target(
             name: "NetworkLinkSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/NetworkLink",
             linkerSettings: [
                 .linkedFramework("SystemConfiguration"),
@@ -158,7 +160,7 @@ let package = Package(
         ),
         .target(
             name: "IPAddressSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/IPAddress",
             linkerSettings: [
                 .linkedFramework("SystemConfiguration"),
@@ -166,7 +168,7 @@ let package = Package(
         ),
         .target(
             name: "DNSSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/DNS",
             linkerSettings: [
                 .linkedFramework("SystemConfiguration"),
@@ -174,7 +176,7 @@ let package = Package(
         ),
         .target(
             name: "AudioOutputSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/AudioOutput",
             linkerSettings: [
                 .linkedFramework("CoreAudio"),
@@ -182,7 +184,7 @@ let package = Package(
         ),
         .target(
             name: "LocationSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/Location",
             linkerSettings: [
                 .linkedFramework("CoreLocation"),
@@ -190,7 +192,7 @@ let package = Package(
         ),
         .target(
             name: "LaptopLidSensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/LaptopLid",
             linkerSettings: [
                 .linkedFramework("IOKit"),
@@ -198,20 +200,37 @@ let package = Package(
         ),
         .target(
             name: "TimeOfDaySensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/TimeOfDay"
         ),
         .target(
             name: "HostAvailabilitySensor",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/HostAvailability"
+        ),
+        .target(
+            name: "CameraSensor",
+            dependencies: ["EnclaveSDK"],
+            path: "Sources/Sensors/Camera",
+            linkerSettings: [
+                .linkedFramework("CoreMediaIO"),
+            ]
+        ),
+        .target(
+            name: "ArpWatchSensor",
+            dependencies: ["EnclaveSDK"],
+            path: "Sources/Sensors/ArpWatch",
+            linkerSettings: [
+                .linkedFramework("CoreLocation"),
+                .linkedFramework("CoreWLAN"),
+            ]
         ),
 
         // MARK: - Evaluator plugins
 
         .target(
             name: "BuiltinEvaluator",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Evaluators/Default"
         ),
 
@@ -219,57 +238,57 @@ let package = Package(
 
         .target(
             name: "ShortcutAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/Shortcut"
         ),
         .target(
             name: "ShellScriptAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/ShellScript"
         ),
         .target(
             name: "OpenAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/Open"
         ),
         .target(
             name: "OpenURLAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/OpenURL"
         ),
         .target(
             name: "OpenAndHideAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/OpenAndHide"
         ),
         .target(
             name: "QuitApplicationAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/QuitApplication"
         ),
         .target(
             name: "SpeakAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/Speak"
         ),
         .target(
             name: "MountVolumeAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/MountVolume"
         ),
         .target(
             name: "UnmountVolumeAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/UnmountVolume"
         ),
         .target(
             name: "DesktopBackgroundAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/DesktopBackground"
         ),
         .target(
             name: "ToggleWiFiAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/ToggleWiFi",
             linkerSettings: [
                 .linkedFramework("CoreWLAN"),
@@ -277,12 +296,12 @@ let package = Package(
         ),
         .target(
             name: "TimeMachineAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/TimeMachine"
         ),
         .target(
             name: "SleepPreventionAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/SleepPrevention",
             linkerSettings: [
                 .linkedFramework("IOKit"),
@@ -290,36 +309,36 @@ let package = Package(
         ),
         .target(
             name: "ScreenSaverStartAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/ScreenSaverStart"
         ),
         .target(
             name: "LockKeychainAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/LockKeychain"
         ),
         .target(
             name: "NetworkLocationAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/NetworkLocation"
         ),
         .target(
             name: "DefaultPrinterAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/DefaultPrinter"
         ),
         .target(
             name: "OnePasswordLockAction",
-            dependencies: ["ControlPlaneSDK"],
+            dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/OnePasswordLock"
         ),
 
         // MARK: - Main app
 
         .executableTarget(
-            name: "ControlPlaneApp",
+            name: "EnclaveApp",
             dependencies: [
-                "ControlPlaneSDK",
+                "EnclaveSDK",
                 "WiFiSensor",
                 "FilePresenceSensor",
                 "PowerSensor",
@@ -338,6 +357,8 @@ let package = Package(
                 "LaptopLidSensor",
                 "TimeOfDaySensor",
                 "HostAvailabilitySensor",
+                "CameraSensor",
+                "ArpWatchSensor",
                 "BuiltinEvaluator",
                 "ShortcutAction",
                 "ShellScriptAction",
@@ -359,7 +380,7 @@ let package = Package(
                 "OnePasswordLockAction",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
-            path: "Sources/ControlPlaneApp",
+            path: "Sources/EnclaveApp",
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
@@ -372,12 +393,12 @@ let package = Package(
         // MARK: - CLI tool
 
         .executableTarget(
-            name: "cpctl",
+            name: "enclavectl",
             dependencies: [
-                "ControlPlaneSDK",
+                "EnclaveSDK",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
-            path: "Sources/cpctl"
+            path: "Sources/enclavectl"
         ),
     ]
 )

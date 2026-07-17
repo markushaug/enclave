@@ -1,10 +1,10 @@
 import Foundation
 import AppKit
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class DesktopBackgroundAction: BaseAction {
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.desktopbackground" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.desktopbackground" }
     public override var pluginDisplayName: String { "Set Desktop Background" }
     public override var pluginVersion: String     { "1.0.0" }
 

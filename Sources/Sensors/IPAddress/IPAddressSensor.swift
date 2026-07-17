@@ -1,10 +1,10 @@
 import Foundation
 import SystemConfiguration
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class IPAddressSensor: BaseSensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.ipaddress" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.ipaddress" }
     public override var pluginDisplayName: String { "IP Address" }
 
     private var store: SCDynamicStore?
@@ -24,7 +24,7 @@ public final class IPAddressSensor: BaseSensor {
         )
         store = SCDynamicStoreCreate(
             nil,
-            "com.controlplane.ipaddress" as CFString,
+            "com.mhds.enclave.ipaddress" as CFString,
             { _, _, info in
                 guard let info else { return }
                 Unmanaged<IPAddressSensor>.fromOpaque(info).takeUnretainedValue().refreshSnapshot()

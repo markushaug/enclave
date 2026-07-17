@@ -1,10 +1,10 @@
 import Foundation
 import SystemConfiguration
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class NetworkLinkSensor: BaseSensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.networklink" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.networklink" }
     public override var pluginDisplayName: String { "Network Link" }
 
     private var store: SCDynamicStore?
@@ -24,7 +24,7 @@ public final class NetworkLinkSensor: BaseSensor {
         )
         store = SCDynamicStoreCreate(
             nil,
-            "com.controlplane.networklink" as CFString,
+            "com.mhds.enclave.networklink" as CFString,
             { _, _, info in
                 guard let info else { return }
                 Unmanaged<NetworkLinkSensor>.fromOpaque(info).takeUnretainedValue().refreshSnapshot()

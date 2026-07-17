@@ -1,9 +1,9 @@
 import Foundation
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class ScreenSaverStartAction: BaseAction {
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.startscreensaver" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.startscreensaver" }
     public override var pluginDisplayName: String { "Start Screen Saver" }
     public override var pluginVersion: String     { "1.0.0" }
 

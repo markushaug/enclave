@@ -1,7 +1,7 @@
 import Foundation
 import IOKit
 import IOKit.pwr_mgt
-import ControlPlaneSDK
+import EnclaveSDK
 
 // MARK: - C-level interest callback
 
@@ -23,7 +23,7 @@ private func clamshellCallback(
 
 public final class LaptopLidSensor: BaseSensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.laptoplid" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.laptoplid" }
     public override var pluginDisplayName: String { "Laptop Lid" }
 
     private var notifyPort: IONotificationPortRef?

@@ -1,6 +1,6 @@
 import Foundation
 import CoreAudio
-import ControlPlaneSDK
+import EnclaveSDK
 
 // MARK: - C-level callback
 
@@ -19,7 +19,7 @@ private func audioPropertyListener(
 
 public final class AudioOutputSensor: BaseSensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.audiooutput" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.audiooutput" }
     public override var pluginDisplayName: String { "Audio Output" }
 
     private var listeningToProperty = false

@@ -1,10 +1,10 @@
 import Foundation
 import CoreWLAN
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class ToggleWiFiAction: BaseAction {
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.togglewifi" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.togglewifi" }
     public override var pluginDisplayName: String { "Toggle WiFi" }
     public override var pluginVersion: String     { "1.0.0" }
 

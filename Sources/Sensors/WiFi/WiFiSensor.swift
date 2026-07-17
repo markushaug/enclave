@@ -1,10 +1,10 @@
 import Foundation
 import CoreWLAN
 import CoreLocation
-import ControlPlaneSDK
+import EnclaveSDK
 import os
 
-private let wifiLogger = Logger(subsystem: "com.controlplane.app", category: "WiFiSensor")
+private let wifiLogger = Logger(subsystem: "com.mhds.enclave.app", category: "WiFiSensor")
 
 /// Sensor that observes the current Wi-Fi connection state using CoreWLAN.
 ///
@@ -20,7 +20,7 @@ private let wifiLogger = Logger(subsystem: "com.controlplane.app", category: "Wi
 /// requests authorization automatically on start via CLLocationManager. If permission
 /// is denied, ssid/bssid are emitted as empty strings.
 public final class WiFiSensor: NSObject, SensorPlugin, ConfigurableSensor, PushSensor, DynamicKeySensor {
-    public var pluginIdentifier: String { "com.controlplane.sensors.wifi" }
+    public var pluginIdentifier: String { "com.mhds.enclave.sensors.wifi" }
     public var pluginDisplayName: String { "Wi-Fi" }
     public var pluginVersion: String { "1.0.0" }
     public var pluginCategory: String { "sensor" }
@@ -52,7 +52,7 @@ public final class WiFiSensor: NSObject, SensorPlugin, ConfigurableSensor, PushS
 
     public override required init() {
         _snapshot = SensorSnapshot(
-            sensorID: "com.controlplane.sensors.wifi",
+            sensorID: "com.mhds.enclave.sensors.wifi",
             displayName: "Wi-Fi",
             readings: [],
             isActive: false
@@ -294,11 +294,11 @@ public final class WiFiSensor: NSObject, SensorPlugin, ConfigurableSensor, PushS
         switch key {
         case "scanWhileConnected":
             guard case .bool(let b) = value else {
-                throw CPError.invalidData("scanWhileConnected requires a bool value")
+                throw EnclaveError.invalidData("scanWhileConnected requires a bool value")
             }
             scanWhileConnected = b
         default:
-            throw CPError.invalidData("Unknown option '\(key)' for WiFiSensor")
+            throw EnclaveError.invalidData("Unknown option '\(key)' for WiFiSensor")
         }
     }
 

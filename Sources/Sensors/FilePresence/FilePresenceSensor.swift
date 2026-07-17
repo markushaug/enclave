@@ -1,15 +1,15 @@
 import Foundation
-import ControlPlaneSDK
+import EnclaveSDK
 import os
 
-private let fileLogger = Logger(subsystem: "com.controlplane.app", category: "FilePresenceSensor")
+private let fileLogger = Logger(subsystem: "com.mhds.enclave.app", category: "FilePresenceSensor")
 
 /// Sensor that reports whether files exist at paths referenced by rules.
 ///
 /// This sensor is a singleton — it does not have a configurable path.
 /// Instead, the rule's `readingKey` IS the file path:
 ///
-///   sensor:    com.controlplane.sensors.filepresence
+///   sensor:    com.mhds.enclave.sensors.filepresence
 ///   key:       /path/to/file          ← the absolute path
 ///   operator:  equals
 ///   comparand: true
@@ -29,7 +29,7 @@ private let fileLogger = Logger(subsystem: "com.controlplane.app", category: "Fi
 /// When `setMonitoredKeys` is called the old watches are torn down and new
 /// ones are set up for the current set of parent directories.
 public final class FilePresenceSensor: NSObject, SensorPlugin, DynamicKeySensor, PushSensor {
-    public var pluginIdentifier: String { "com.controlplane.sensors.filepresence" }
+    public var pluginIdentifier: String { "com.mhds.enclave.sensors.filepresence" }
     public var pluginDisplayName: String { "File Presence" }
     public var pluginVersion: String { "1.0.0" }
     public var pluginCategory: String { "sensor" }
@@ -44,12 +44,12 @@ public final class FilePresenceSensor: NSObject, SensorPlugin, DynamicKeySensor,
 
     // Active directory watches keyed by directory path.
     // Access only from watchQueue.
-    private let watchQueue = DispatchQueue(label: "com.controlplane.sensors.filepresence.watches")
+    private let watchQueue = DispatchQueue(label: "com.mhds.enclave.sensors.filepresence.watches")
     private var directoryWatches: [String: (fd: Int32, source: any DispatchSourceFileSystemObject)] = [:]
 
     public override required init() {
         _snapshot = SensorSnapshot(
-            sensorID: "com.controlplane.sensors.filepresence",
+            sensorID: "com.mhds.enclave.sensors.filepresence",
             displayName: "File Presence",
             readings: [],
             isActive: false

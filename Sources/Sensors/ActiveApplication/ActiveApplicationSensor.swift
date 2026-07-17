@@ -1,10 +1,10 @@
 import Foundation
 import AppKit
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class ActiveApplicationSensor: BaseSensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.activeapplication" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.activeapplication" }
     public override var pluginDisplayName: String { "Active Application" }
 
     private var observer: NSObjectProtocol?

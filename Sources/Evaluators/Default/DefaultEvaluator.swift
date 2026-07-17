@@ -1,11 +1,11 @@
 import Foundation
-import ControlPlaneSDK
+import EnclaveSDK
 
 /// The built-in evaluator plugin. Always registered at backend startup.
 ///
 /// Supports standard comparison operators across all ObservationValue types.
 public final class DefaultEvaluator: NSObject, EvaluatorPlugin {
-    public let pluginIdentifier  = "com.controlplane.evaluator.basic"
+    public let pluginIdentifier  = "com.mhds.enclave.evaluator.basic"
     public let pluginDisplayName = "Basic Evaluator"
     public let pluginVersion     = "1.0.0"
     public let pluginCategory    = "evaluator"

@@ -1,13 +1,13 @@
 import Foundation
 import AppKit
-import ControlPlaneSDK
+import EnclaveSDK
 import os
 
-private let volumeLogger = Logger(subsystem: "com.controlplane.app", category: "MountedVolumeSensor")
+private let volumeLogger = Logger(subsystem: "com.mhds.enclave.app", category: "MountedVolumeSensor")
 
 public final class MountedVolumeSensor: BaseSensor {
 
-    public override var pluginIdentifier: String  { "com.controlplane.sensors.mountedvolume" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.mountedvolume" }
     public override var pluginDisplayName: String { "Mounted Volume" }
 
     private var mountObserver: NSObjectProtocol?

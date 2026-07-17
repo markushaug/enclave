@@ -1,9 +1,9 @@
 import Foundation
-import ControlPlaneSDK
+import EnclaveSDK
 
 public final class StartTimeMachineAction: BaseAction {
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.starttimemachine" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.starttimemachine" }
     public override var pluginDisplayName: String { "Start Time Machine Backup" }
     public override var pluginVersion: String     { "1.0.0" }
 
@@ -22,7 +22,7 @@ public final class StartTimeMachineAction: BaseAction {
 
 public final class SetTimeMachineDestinationAction: BaseAction {
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.timemachinedestination" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.timemachinedestination" }
     public override var pluginDisplayName: String { "Set Time Machine Destination" }
     public override var pluginVersion: String     { "1.0.0" }
 

@@ -1,5 +1,5 @@
 import Foundation
-import ControlPlaneSDK
+import EnclaveSDK
 
 /// Locks 1Password vaults when a profile transitions.
 ///
@@ -15,9 +15,9 @@ import ControlPlaneSDK
 /// This action has no user-configurable fields — locking is a single verb.
 public final class OnePasswordLockAction: BaseAction {
 
-    // MARK: - ControlPlanePlugin
+    // MARK: - EnclavePlugin
 
-    public override var pluginIdentifier: String  { "com.controlplane.action.onepassword.lock" }
+    public override var pluginIdentifier: String  { "com.mhds.enclave.action.onepassword.lock" }
     public override var pluginDisplayName: String { "Lock 1Password" }
     public override var pluginVersion: String     { "1.0.0" }
 
