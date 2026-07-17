@@ -201,6 +201,10 @@ final class RequestHandler {
             confidenceThreshold: req.confidenceThreshold,
             trustLevel: req.trustLevel
         )
+        // Force a fresh rule evaluation so a trust-level relabel propagates
+        // into EffectiveTrust (and therefore the menu-bar icon + trust
+        // guardrails) immediately, without waiting for the next sensor tick.
+        await backend.refreshDynamicSensorKeys()
         return try encoder.encode(profile)
     }
 

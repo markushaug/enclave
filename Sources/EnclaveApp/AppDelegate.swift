@@ -78,28 +78,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Paint the status-bar icon to reflect the current effective trust:
     ///   - `.trusted`   → filled shield in green
     ///   - `.untrusted` → outlined shield in the system label colour
+    ///
     /// We deliberately do NOT use `isTemplate = true` — the fill vs outline is
     /// itself the state signal, and template rendering would flatten both to
-    /// the same silhouette.
+    /// the same silhouette in menu-bar tint.
+    ///
+    /// Sizing: 17pt is what Apple uses for shield-family symbols in its own
+    /// menu-bar surfaces (Control Center Privacy, Focus). Smaller values (12–14pt)
+    /// render the shield as a blob that reads as a coloured dot at Retina scales.
     private func applyStatusIcon(trust: TrustLevel) {
         guard let button = statusItem?.button else { return }
         let symbolName: String
         let color: NSColor
         switch trust {
         case .trusted:
+            // Filled shield in green — reads as "protected" at any menu-bar size.
             symbolName = "shield.fill"
             color = .systemGreen
         case .untrusted:
+            // Outlined shield in the standard label colour — matches how macOS
+            // renders neutral menu-bar glyphs (WiFi, Bluetooth, etc.).
             symbolName = "shield"
             color = .labelColor
         }
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-            .applying(.init(paletteColors: [color]))
-        if let image = NSImage(systemSymbolName: symbolName,
-                                accessibilityDescription: "Enclave trust: \(trust.displayName)")?
-                           .withSymbolConfiguration(config) {
-            button.image = image
+        // Hierarchical rendering preserves the internal contrast of multi-layer
+        // symbols. For single-layer symbols (plain shield / shield.fill) it
+        // behaves like a normal tint. Point size 18pt keeps the glyph clearly
+        // shield-shaped at Retina scales rather than blob-like.
+        let config = NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+            .applying(.init(hierarchicalColor: color))
+        guard let base = NSImage(systemSymbolName: symbolName,
+                                  accessibilityDescription: "Enclave trust: \(trust.displayName)") else {
+            logError("Missing SF Symbol '\(symbolName)' — falling back to airplane", EnclaveLogger.setup)
+            button.image = NSImage(systemSymbolName: "airplane", accessibilityDescription: "Enclave")
+            return
         }
+        button.image = base.withSymbolConfiguration(config)
     }
 
     /// The effective trust of the current environment = highest trust among
