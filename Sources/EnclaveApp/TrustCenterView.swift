@@ -17,6 +17,8 @@ struct TrustCenterView: View {
     @AppStorage(TrustCenterSettings.keyDemoteOnCameraActive)  private var demoteOnCamera    = false
     @AppStorage(TrustCenterSettings.keyArpWatchEnabled)       private var arpWatchEnabled   = false
     @AppStorage(TrustCenterSettings.keyDemoteOnArpAnomaly)    private var demoteOnArp       = false
+    @AppStorage(TrustCenterSettings.keyDemoteOnInactive)      private var demoteOnInactive  = false
+    @AppStorage(TrustCenterSettings.keyIdleThresholdSeconds)  private var idleThreshold     = 300
 
     var body: some View {
         ScrollView {
@@ -88,7 +90,49 @@ struct TrustCenterView: View {
                     isOn: $demoteOnCamera,
                     isActive: reasonActive(.cameraActive)
                 )
+                Divider().padding(.leading, 44)
+                idleRow
             }
+        }
+    }
+
+    /// Inactivity row is special-shaped: a toggle plus a threshold stepper.
+    /// The threshold applies whether or not the toggle is on — it's read by
+    /// the IdleSensor to compute the `inactive` reading, which rules can use
+    /// independently. The toggle only controls whether inactivity forces a
+    /// trust demotion.
+    private var idleRow: some View {
+        VStack(spacing: 0) {
+            signalRow(
+                icon: "moon.zzz",
+                title: "Inactive for a while",
+                subtitle: "Demote after no keyboard or mouse input for the threshold below. Uses the same idle signal macOS uses to start the screen saver.",
+                isOn: $demoteOnInactive,
+                isActive: reasonActive(.inactive)
+            )
+            HStack(alignment: .center, spacing: 12) {
+                // Line up under the icon column above.
+                Spacer().frame(width: 28)
+                Text("Threshold")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Stepper(
+                    value: Binding(
+                        get: { max(1, idleThreshold / 60) },
+                        set: { idleThreshold = max(30, $0 * 60) }
+                    ),
+                    in: 1...240,
+                    step: 1
+                ) {
+                    Text("\(max(1, idleThreshold / 60)) min")
+                        .font(.callout.monospacedDigit())
+                        .frame(width: 60, alignment: .trailing)
+                }
+                .labelsHidden()
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
         }
     }
 

@@ -32,6 +32,7 @@ final class EffectiveTrust: @unchecked Sendable {
         case screenLocked
         case cameraActive
         case arpAnomaly
+        case inactive
     }
 
     private let lock = NSLock()

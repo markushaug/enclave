@@ -30,6 +30,8 @@ public struct TrustCenterSettings {
     public static let keyDemoteOnCameraActive   = "com.mhds.enclave.trustCenter.demoteOnCameraActive"
     public static let keyDemoteOnArpAnomaly     = "com.mhds.enclave.trustCenter.demoteOnArpAnomaly"
     public static let keyArpWatchEnabled        = "com.mhds.enclave.trustCenter.arpWatchEnabled"
+    public static let keyDemoteOnInactive       = "com.mhds.enclave.trustCenter.demoteOnInactive"
+    public static let keyIdleThresholdSeconds   = "com.mhds.enclave.trustCenter.idleThresholdSeconds"
 
     // MARK: - Values
 
@@ -54,6 +56,29 @@ public struct TrustCenterSettings {
     /// the sensor readings) without forcing a trust demotion.
     public var arpWatchEnabled: Bool {
         boolWithDefault(Self.keyArpWatchEnabled, default: false)
+    }
+
+    /// Demote to Untrusted after the Mac has been idle for `idleThresholdSeconds`.
+    /// Default off because plenty of users leave their Mac unattended at home
+    /// on purpose (music, downloads) and would find this surprising.
+    public var demoteOnInactive: Bool {
+        boolWithDefault(Self.keyDemoteOnInactive, default: false)
+    }
+
+    /// How long to wait before considering the Mac inactive. Default 300 s
+    /// (5 minutes), matching the typical macOS screen-saver idle default.
+    /// The IdleSensor reads this every 5 seconds; changing it takes effect
+    /// on the next poll tick without a restart.
+    public var idleThresholdSeconds: Int {
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: Self.keyIdleThresholdSeconds) == nil {
+            return 300
+        }
+        let raw = defaults.integer(forKey: Self.keyIdleThresholdSeconds)
+        // Clamp to a sensible range so a stray 0 or negative value doesn't
+        // make the "inactive" reading fire constantly, and enormous values
+        // don't render the feature useless.
+        return max(30, min(raw, 24 * 60 * 60))
     }
 
     // MARK: - Private

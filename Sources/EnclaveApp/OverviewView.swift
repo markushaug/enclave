@@ -68,6 +68,7 @@ struct OverviewView: View {
         case .screenLocked:  return "Screen is locked"
         case .cameraActive:  return "A camera is currently active"
         case .arpAnomaly:    return "Network ARP anomaly detected"
+        case .inactive:      return "Mac has been inactive for a while"
         }
     }
 

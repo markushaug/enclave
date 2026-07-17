@@ -20,6 +20,7 @@ import TimeOfDaySensor
 import HostAvailabilitySensor
 import CameraSensor
 import ArpWatchSensor
+import IdleSensor
 import BuiltinEvaluator
 import ShortcutAction
 import ShellScriptAction
@@ -172,6 +173,13 @@ final class Backend {
             readingKey: "anomaly",
             snapshots: snapshots
         )
+        applyPostureSignal(
+            .inactive,
+            enabled: settings.demoteOnInactive,
+            sensorID: "com.mhds.enclave.sensors.idle",
+            readingKey: "inactive",
+            snapshots: snapshots
+        )
 
         _ = active  // reserved for future signals that need the active list
     }
@@ -266,6 +274,7 @@ final class Backend {
             await registerSensor(HostAvailabilitySensor())
             await registerSensor(CameraSensor())
             await registerSensor(ArpWatchSensor())
+            await registerSensor(IdleSensor())
             if LaptopLidSensor.isApplicable() {
                 await registerSensor(LaptopLidSensor())
             }

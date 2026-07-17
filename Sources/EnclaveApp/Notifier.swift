@@ -79,6 +79,11 @@ enum Notifier {
             body  = active
                 ? "The gateway MAC for this Wi-Fi network changed unexpectedly. Trust demoted."
                 : "The gateway MAC matches the recorded baseline again."
+        case .inactive:
+            title = active ? "Mac has gone inactive" : "Mac is active again"
+            body  = active
+                ? "No keyboard or mouse input for a while. Trust demoted."
+                : "User input resumed. Inactivity signal cleared."
         }
         send(title: title, body: body)
     }

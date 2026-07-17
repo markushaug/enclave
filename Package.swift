@@ -29,6 +29,7 @@ let package = Package(
         .library(name: "HostAvailabilitySensor",    targets: ["HostAvailabilitySensor"]),
         .library(name: "CameraSensor",              targets: ["CameraSensor"]),
         .library(name: "ArpWatchSensor",            targets: ["ArpWatchSensor"]),
+        .library(name: "IdleSensor",                targets: ["IdleSensor"]),
 
         // Evaluator plugins  (Sources/Evaluators/<Name>/)
         .library(name: "BuiltinEvaluator", targets: ["BuiltinEvaluator"]),
@@ -225,6 +226,14 @@ let package = Package(
                 .linkedFramework("CoreWLAN"),
             ]
         ),
+        .target(
+            name: "IdleSensor",
+            dependencies: ["EnclaveSDK"],
+            path: "Sources/Sensors/Idle",
+            linkerSettings: [
+                .linkedFramework("CoreGraphics"),
+            ]
+        ),
 
         // MARK: - Evaluator plugins
 
@@ -359,6 +368,7 @@ let package = Package(
                 "HostAvailabilitySensor",
                 "CameraSensor",
                 "ArpWatchSensor",
+                "IdleSensor",
                 "BuiltinEvaluator",
                 "ShortcutAction",
                 "ShellScriptAction",
