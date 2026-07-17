@@ -3,93 +3,28 @@ import EnclaveSDK
 
 /// The Overview page: at-a-glance status of the current environment.
 ///
-/// Shows which profiles are active, the current trust level of the environment
-/// (highest trust among active profiles), and top confidence scores. This is
-/// intentionally read-only — a dashboard, not a control panel.
+/// Shows the current trust level (a pure function of active profiles) and
+/// which profiles are active. Intentionally read-only — a dashboard, not a
+/// control panel. Watchdog signals (camera, lid, ARP, idle) live in
+/// Threat Monitor and only surface as notifications when they fire.
 struct OverviewView: View {
 
     @ObservedObject var store: EnclaveStore
 
-    /// Live effective trust: highest declared trust among active profiles,
-    /// then dropped one notch by any active degradation reason (lid closed,
-    /// screen locked, expected monitor missing). This is the value guardrails
-    /// gate on, so the overview matches what the engine sees.
+    /// Live effective trust — the max declared trust across active profiles.
     private var effectiveTrust: TrustLevel {
         store.effectiveTrust
-    }
-
-    /// Reasons the environment's trust is currently degraded, for display.
-    private var activeReasons: [EffectiveTrust.DegradationReason] {
-        Array(EffectiveTrust.shared.activeReasons).sorted { $0.rawValue < $1.rawValue }
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 trustHero
-                if !activeReasons.isEmpty {
-                    degradationCard
-                }
                 activeProfilesCard
-                // Guardrails card intentionally omitted while the Guardrails
-                // sidebar entry is hidden. The engine still runs; we just
-                // don't surface a summary here.
                 nearMissCard
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-    }
-
-    // MARK: - Degradation card
-
-    private var degradationCard: some View {
-        Card(title: "Posture Signals", symbol: "exclamationmark.shield") {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(activeReasons, id: \.self) { reason in
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.down.circle")
-                            .foregroundStyle(.orange)
-                        Text(reasonLabel(reason))
-                            .font(.callout)
-                    }
-                }
-                Text("Effective trust is one notch below the declared trust of your active profiles.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 2)
-            }
-        }
-    }
-
-    private func reasonLabel(_ reason: EffectiveTrust.DegradationReason) -> String {
-        switch reason {
-        case .lidClosed:     return "Laptop lid is closed"
-        case .screenLocked:  return "Screen is locked"
-        case .cameraActive:  return "A camera is currently active"
-        case .arpAnomaly:    return "Network ARP anomaly detected"
-        case .inactive:      return "Mac has been inactive for a while"
-        }
-    }
-
-    // MARK: - Guardrails summary
-
-    private var guardrailsCard: some View {
-        Card(title: "Guardrails", symbol: "shield.lefthalf.filled") {
-            VStack(alignment: .leading, spacing: 6) {
-                let enabled = store.guardrails.filter(\.enabled).count
-                Text("\(enabled) active · \(store.guardrails.count) total")
-                    .font(.callout)
-                if let mostRecent = store.guardrails
-                    .compactMap({ g -> (Guardrail, Date)? in
-                        g.lastTriggeredAt.map { (g, $0) }
-                    })
-                    .max(by: { $0.1 < $1.1 }) {
-                    Text("Last fired: \(mostRecent.0.name) — \(mostRecent.1.formatted(.relative(presentation: .named)))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
         }
     }
 

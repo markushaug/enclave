@@ -13,7 +13,6 @@ final class EnclaveStore: ObservableObject {
 
     @Published var profiles: [Profile] = []
     @Published var rules: [Rule] = []
-    @Published var guardrails: [Guardrail] = []
     @Published var places: [Place] = []
     @Published var profileActions: [ProfileAction] = []
     @Published var snapshots: [SensorSnapshot] = []
@@ -91,9 +90,6 @@ final class EnclaveStore: ObservableObject {
         catch { errorMessage = error.localizedDescription }
 
         do { rules = try await backend.ruleStore.list() }
-        catch { errorMessage = error.localizedDescription }
-
-        do { guardrails = try await backend.guardrailStore.list() }
         catch { errorMessage = error.localizedDescription }
 
         do { places = try await backend.placeStore.list() }
@@ -379,74 +375,6 @@ final class EnclaveStore: ObservableObject {
             )
             if let idx = profileActions.firstIndex(where: { $0.id == action.id }) {
                 profileActions[idx] = updated
-            }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    // MARK: - Guardrail CRUD
-
-    func createGuardrail(
-        name: String,
-        trigger: GuardrailTrigger,
-        actionPluginID: String,
-        actionConfig: [String: String]
-    ) async {
-        do {
-            let g = try await backend.guardrailStore.create(
-                name: name,
-                trigger: trigger,
-                actionPluginID: actionPluginID,
-                actionConfig: actionConfig
-            )
-            guardrails.append(g)
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func deleteGuardrail(_ g: Guardrail) async {
-        do {
-            try await backend.guardrailStore.delete(g.id)
-            guardrails.removeAll { $0.id == g.id }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func setGuardrailEnabled(_ g: Guardrail, enabled: Bool) async {
-        do {
-            let updated = try await backend.guardrailStore.update(
-                id: g.id, name: g.name, trigger: g.trigger,
-                actionPluginID: g.actionPluginID, actionConfig: g.actionConfig,
-                enabled: enabled
-            )
-            if let idx = guardrails.firstIndex(where: { $0.id == g.id }) {
-                guardrails[idx] = updated
-            }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    /// Full edit — replace name / trigger / action / config on an existing guardrail.
-    /// Preserves `enabled` and timestamps; the store bumps `updatedAt` internally.
-    func updateGuardrail(
-        _ g: Guardrail,
-        name: String,
-        trigger: GuardrailTrigger,
-        actionPluginID: String,
-        actionConfig: [String: String]
-    ) async {
-        do {
-            let updated = try await backend.guardrailStore.update(
-                id: g.id, name: name, trigger: trigger,
-                actionPluginID: actionPluginID, actionConfig: actionConfig,
-                enabled: g.enabled
-            )
-            if let idx = guardrails.firstIndex(where: { $0.id == g.id }) {
-                guardrails[idx] = updated
             }
         } catch {
             errorMessage = error.localizedDescription

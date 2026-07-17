@@ -14,17 +14,14 @@ struct PreferencesView: View {
         _store = StateObject(wrappedValue: store)
     }
 
-    /// Sidebar sections in display order.
-    ///
-    /// Note: `.guardrails` is intentionally omitted for now — the guardrail
-    /// engine and store still run, so trust-transition actions continue to
-    /// fire, but the config surface is hidden. Re-add `.guardrails` here to
-    /// restore the sidebar entry.
+    /// Sidebar sections in display order. Guardrails have been retired
+    /// entirely; Trust Center is now Threat Monitor (watchdog notifications
+    /// only, no trust demotion).
     enum Section: String, CaseIterable, Identifiable {
         case overview
         case profiles
         case places
-        case trustCenter
+        case threatMonitor
         case sensors
         case general
         case about
@@ -33,25 +30,25 @@ struct PreferencesView: View {
 
         var title: String {
             switch self {
-            case .overview:    return "Overview"
-            case .profiles:    return "Profiles"
-            case .places:      return "Places"
-            case .trustCenter: return "Trust Center"
-            case .sensors:     return "Sensors"
-            case .general:     return "General"
-            case .about:       return "About"
+            case .overview:      return "Overview"
+            case .profiles:      return "Profiles"
+            case .places:        return "Places"
+            case .threatMonitor: return "Threat Monitor"
+            case .sensors:       return "Sensors"
+            case .general:       return "General"
+            case .about:         return "About"
             }
         }
 
         var symbol: String {
             switch self {
-            case .overview:    return "gauge.with.dots.needle.67percent"
-            case .profiles:    return "person.2"
-            case .places:      return "mappin.and.ellipse"
-            case .trustCenter: return "lock.shield.fill"
-            case .sensors:     return "waveform.badge.magnifyingglass"
-            case .general:     return "gearshape"
-            case .about:       return "info.circle"
+            case .overview:      return "gauge.with.dots.needle.67percent"
+            case .profiles:      return "person.2"
+            case .places:        return "mappin.and.ellipse"
+            case .threatMonitor: return "shield.checkerboard"
+            case .sensors:       return "waveform.badge.magnifyingglass"
+            case .general:       return "gearshape"
+            case .about:         return "info.circle"
             }
         }
     }
@@ -115,13 +112,13 @@ struct PreferencesView: View {
     @ViewBuilder
     private var detail: some View {
         switch selection ?? .overview {
-        case .overview:    OverviewView(store: store)
-        case .profiles:    ProfilesTabView(store: store)
-        case .places:      PlacesView(store: store)
-        case .trustCenter: TrustCenterView(store: store)
-        case .sensors:     SensorsTabView(store: store)
-        case .general:     GeneralSettingsView()
-        case .about:       AboutView()
+        case .overview:      OverviewView(store: store)
+        case .profiles:      ProfilesTabView(store: store)
+        case .places:        PlacesView(store: store)
+        case .threatMonitor: ThreatMonitorView(store: store)
+        case .sensors:       SensorsTabView(store: store)
+        case .general:       GeneralSettingsView()
+        case .about:         AboutView()
         }
     }
 }

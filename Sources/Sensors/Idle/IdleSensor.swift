@@ -62,7 +62,7 @@ public final class IdleSensor: BaseSensor {
 
     private func tick() {
         let seconds = currentIdleSeconds()
-        let threshold = TrustCenterSettings.shared.idleThresholdSeconds
+        let threshold = AlertSettings.shared.idleThresholdSeconds
         let inactive  = seconds >= Double(threshold)
 
         let readings: [SensorReading] = [

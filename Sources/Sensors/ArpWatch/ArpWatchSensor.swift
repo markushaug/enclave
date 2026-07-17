@@ -5,7 +5,7 @@ import EnclaveSDK
 
 /// Passive gateway-MAC monitoring for basic ARP-spoof detection.
 ///
-/// Every 15s (when enabled via TrustCenterSettings), the sensor:
+/// Every 15s (when enabled via AlertSettings), the sensor:
 ///
 ///   1. Reads the current default gateway IPv4 address from `netstat -rn`.
 ///   2. Reads that IP's MAC address from `/usr/sbin/arp -an`.
@@ -26,7 +26,7 @@ import EnclaveSDK
 ///     is deliberately best-effort. If you need packet-level detection, build
 ///     it as its own sensor with proper entitlements.
 ///   - Sensor is applicable on any Mac but only *does anything* when
-///     TrustCenterSettings.arpWatchEnabled is true. Cheap to leave loaded.
+///     AlertSettings.arpWatchEnabled is true. Cheap to leave loaded.
 ///
 /// This sensor does not open any network connections of its own and does not
 /// need network entitlements. It requires:
@@ -75,7 +75,7 @@ public final class ArpWatchSensor: BaseSensor {
 
     private func tick() async {
         // Cheap early-out when the whole feature is off.
-        guard TrustCenterSettings.shared.arpWatchEnabled else {
+        guard AlertSettings.shared.arpWatchEnabled else {
             publishSnapshot(readings: passiveReadings(), isActive: true)
             return
         }

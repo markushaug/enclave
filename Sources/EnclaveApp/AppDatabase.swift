@@ -280,6 +280,15 @@ final class AppDatabase {
             }
         }
 
+        migrator.registerMigration("v12_drop_guardrails") { db in
+            // Guardrails were retired: trust-transition triggers overlapped
+            // too much with profile onActivate/onDeactivate actions, and the
+            // new model has trust as a pure function of active profiles so
+            // there is nothing left for a global trust-transition trigger
+            // to react to that a profile action couldn't handle already.
+            try db.drop(table: "guardrails")
+        }
+
         try migrator.migrate(dbQueue)
     }
 

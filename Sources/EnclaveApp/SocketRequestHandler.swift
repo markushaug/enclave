@@ -6,7 +6,6 @@ import EnclaveSDK
 final class RequestHandler {
     private let store:             ProfileStore
     private let rules:             RuleStore
-    private let guardrails:        GuardrailStore
     private let places:            PlaceStore
     private let profileActions:    ProfileActionStore
     private let registry:          PluginRegistry
@@ -33,7 +32,6 @@ final class RequestHandler {
     init(
         store:             ProfileStore,
         rules:             RuleStore,
-        guardrails:        GuardrailStore,
         places:            PlaceStore,
         profileActions:    ProfileActionStore,
         registry:          PluginRegistry,
@@ -46,7 +44,6 @@ final class RequestHandler {
     ) {
         self.store             = store
         self.rules             = rules
-        self.guardrails        = guardrails
         self.places            = places
         self.profileActions    = profileActions
         self.registry          = registry
@@ -119,13 +116,6 @@ final class RequestHandler {
 
         // Evaluators
         case "evaluatorList":         return try await evaluatorList()
-
-        // Guardrails
-        case "guardrailList":         return try await guardrailList()
-        case "guardrailGet":          return try await guardrailGet(id: s1(req))
-        case "guardrailCreate":       return try await guardrailCreate(body: b(req))
-        case "guardrailUpdate":       return try await guardrailUpdate(id: s1(req), body: b(req))
-        case "guardrailDelete":       try await guardrailDelete(id: s1(req)); return nil
 
         // Trust status
         case "effectiveTrustGet":     return try await effectiveTrustGet()
@@ -392,50 +382,12 @@ final class RequestHandler {
         try encoder.encode(await evaluators.list())
     }
 
-    // MARK: - Guardrails
-
-    private func guardrailList() async throws -> Data {
-        try encoder.encode(try await guardrails.list())
-    }
-
-    private func guardrailGet(id: String) async throws -> Data {
-        try encoder.encode(try await guardrails.get(uuid(id)))
-    }
-
-    private func guardrailCreate(body: Data) async throws -> Data {
-        let req = try decoder.decode(GuardrailCreateRequest.self, from: body)
-        let g = try await guardrails.create(
-            name: req.name,
-            trigger: req.trigger,
-            actionPluginID: req.actionPluginID,
-            actionConfig: req.actionConfig
-        )
-        return try encoder.encode(g)
-    }
-
-    private func guardrailUpdate(id: String, body: Data) async throws -> Data {
-        let req = try decoder.decode(GuardrailUpdateRequest.self, from: body)
-        let g = try await guardrails.update(
-            id: uuid(id),
-            name: req.name,
-            trigger: req.trigger,
-            actionPluginID: req.actionPluginID,
-            actionConfig: req.actionConfig,
-            enabled: req.enabled
-        )
-        return try encoder.encode(g)
-    }
-
-    private func guardrailDelete(id: String) async throws {
-        try await guardrails.delete(uuid(id))
-    }
-
     // MARK: - Effective trust
 
     private func effectiveTrustGet() async throws -> Data {
+        // Trust is now purely a function of active profiles — no reasons.
         let payload: [String: String] = [
             "trustLevel": EffectiveTrust.shared.trust.rawValue,
-            "reasons": EffectiveTrust.shared.activeReasons.map(\.rawValue).sorted().joined(separator: ","),
         ]
         return try encoder.encode(payload)
     }

@@ -47,7 +47,7 @@ final class Backend {
     let appDatabase: AppDatabase
     let profileStore: ProfileStore
     let ruleStore: RuleStore
-    let guardrailStore: GuardrailStore
+
     let placeStore: PlaceStore
     let pluginRegistry = PluginRegistry()
     let evaluatorRegistry = EvaluatorRegistry()
@@ -59,10 +59,6 @@ final class Backend {
         profileStore: profileStore,
         evaluatorRegistry: evaluatorRegistry
     )
-    lazy var guardrailEngine = GuardrailEngine(
-        store: guardrailStore,
-        actionRegistry: actionRegistry
-    )
     lazy var profileActionStore = ProfileActionStore(db: appDatabase)
     lazy var profileActivationManager = ProfileActivationManager(
         actionStore: profileActionStore,
@@ -71,6 +67,14 @@ final class Backend {
     )
     let startedAt = Date()
     private let locationAuthorizer = LocationAuthorizer()
+
+    /// Last-known boolean state per watchdog signal (`lid`, `camera`, ...).
+    /// Used to detect edges so we only notify on true → false / false → true
+    /// transitions, not every sensor tick. Not persisted — starts fresh on
+    /// each app launch, which means the first tick after boot will not fire
+    /// a notification even if a signal is already active (correct: alerts
+    /// should be about changes the user witnessed, not startup state).
+    private var signalEdgeState: [String: Bool] = [:]
 
     private lazy var pluginLoader = PluginLoader(registry: pluginRegistry, sensors: sensorCoordinator)
     private var socketServer: SocketServer?
@@ -83,7 +87,6 @@ final class Backend {
         }
         profileStore = ProfileStore(db: appDatabase)
         ruleStore = RuleStore(db: appDatabase)
-        guardrailStore = GuardrailStore(db: appDatabase)
         placeStore = PlaceStore(db: appDatabase)
     }
 
@@ -105,14 +108,8 @@ final class Backend {
         registerStaticActions()
         registerStaticPlugins()
         pluginLoader.discoverPlugins()
-        // Guardrails observe EffectiveTrust transitions rather than sensor
-        // snapshots. Start it up here — it registers its transition callback
-        // and stays idle until a real transition happens.
-        Task { [guardrailEngine] in await guardrailEngine.start() }
-
         // Fire a user notification on every trust transition. Independent of
-        // the guardrail engine — EffectiveTrust now supports N observers, so
-        // registration order doesn't matter.
+        // any other observers — EffectiveTrust supports N observers.
         EffectiveTrust.shared.addObserver { from, to in
             Notifier.trustChanged(from: from, to: to)
         }
@@ -126,7 +123,7 @@ final class Backend {
                 guard let self else { return }
                 do {
                     let active = try await self.ruleEngine.evaluate(snapshots: snapshots)
-                    self.updatePostureDegradation(from: snapshots, active: active)
+                    self.emitPostureAlerts(from: snapshots)
                     await self.profileActivationManager.update(active)
                 } catch {
                     logError("Rule evaluation error: \(error)", EnclaveLogger.rules)
@@ -138,97 +135,119 @@ final class Backend {
 
     // MARK: - Posture degradation
 
-    /// Apply adverse posture signals to EffectiveTrust so guardrails and
-    /// gated actions see the correct live trust level.
+    /// Fire notifications when watchdog signals cross an edge.
     ///
-    /// Signals wired here:
-    ///   - Lid closed → sets the `.lidClosed` degradation reason.
-    ///     Rationale: someone shut the laptop; assume the environment may have
-    ///     changed (moved rooms, packed for travel).
+    /// Trust demotion is intentionally NOT wired here — trust is a pure
+    /// function of the currently-active profiles' declared trust levels.
+    /// If you want your Mac to be Untrusted when the lid closes, add a
+    /// profile rule that requires `lidClosed = false` on your Trusted
+    /// profile; the rule engine will deactivate it naturally.
     ///
-    /// The "expected monitor missing" degradation is already handled implicitly
-    /// by rule matching — if a Trusted profile requires a monitor and the
-    /// monitor disappears, the profile deactivates and effective trust drops
-    /// via `EffectiveTrust.update(activeProfiles:)` naturally.
-    private func updatePostureDegradation(from snapshots: [SensorSnapshot], active: [ActiveProfile]) {
-        let settings = TrustCenterSettings.shared
+    /// Each signal is gated by its individual `AlertSettings.notify*` toggle.
+    /// The last-known state per signal is cached in `signalEdgeState` so we
+    /// only notify on rising/falling transitions, not every tick.
+    private func emitPostureAlerts(from snapshots: [SensorSnapshot]) {
+        let s = AlertSettings.shared
 
-        // Refresh the enrichment cache used by Notifier for alert body text.
-        // We do this every tick regardless of whether posture demotion is on
-        // so the cache stays current if the user flips the toggle mid-session.
-        if let cameraSnap = snapshots.first(where: { $0.sensorID == "com.mhds.enclave.sensors.camera" }),
-           let devices = cameraSnap.readings.first(where: { $0.key == "activeDevices" }),
-           case .strings(let names) = devices.value {
-            PostureCache.shared.setActiveCameraDevices(names)
-        }
-
-        applyPostureSignal(
-            .lidClosed,
-            enabled: settings.demoteOnLidClosed,
+        checkSignal(
+            key: "lid",
+            enabled: s.notifyOnLidClosed,
             sensorID: "com.mhds.enclave.sensors.laptoplid",
             readingKey: "lidClosed",
-            snapshots: snapshots
+            snapshots: snapshots,
+            titleActive: "💻 Lid closed",
+            titleClear: "💻 Lid opened",
+            bodyActive: "Laptop lid closed.",
+            bodyClear: "Laptop lid opened."
         )
-        applyPostureSignal(
-            .screenLocked,
-            enabled: settings.demoteOnScreenLocked,
+        checkSignal(
+            key: "screenLock",
+            enabled: s.notifyOnScreenLocked,
             sensorID: "com.mhds.enclave.sensors.screenlock",
             readingKey: "locked",
-            snapshots: snapshots
+            snapshots: snapshots,
+            titleActive: "🔒 Screen locked",
+            titleClear: "🔓 Screen unlocked",
+            bodyActive: "Screen became locked.",
+            bodyClear: "Screen became unlocked."
         )
-        applyPostureSignal(
-            .cameraActive,
-            enabled: settings.demoteOnCameraActive,
+        checkSignal(
+            key: "camera",
+            enabled: s.notifyOnCameraActive,
             sensorID: "com.mhds.enclave.sensors.camera",
             readingKey: "active",
-            snapshots: snapshots
+            snapshots: snapshots,
+            titleActive: "📷 Camera became active",
+            titleClear: "📷 Camera turned off",
+            bodyActive: cameraBodyText(from: snapshots),
+            bodyClear: "Camera activity ended."
         )
-        applyPostureSignal(
-            .arpAnomaly,
-            enabled: settings.demoteOnArpAnomaly,
+        checkSignal(
+            key: "arp",
+            enabled: s.notifyOnArpAnomaly,
             sensorID: "com.mhds.enclave.sensors.arpwatch",
             readingKey: "anomaly",
-            snapshots: snapshots
+            snapshots: snapshots,
+            titleActive: "🛰️ Network ARP anomaly",
+            titleClear: "🛰️ ARP anomaly cleared",
+            bodyActive: "Gateway MAC on this Wi-Fi network changed unexpectedly.",
+            bodyClear: "Gateway MAC matches the recorded baseline again."
         )
-        applyPostureSignal(
-            .inactive,
-            enabled: settings.demoteOnInactive,
+        checkSignal(
+            key: "idle",
+            enabled: s.notifyOnInactive,
             sensorID: "com.mhds.enclave.sensors.idle",
             readingKey: "inactive",
-            snapshots: snapshots
+            snapshots: snapshots,
+            titleActive: "💤 Mac inactive",
+            titleClear: "🖱️ Mac active",
+            bodyActive: "No keyboard or mouse input for a while.",
+            bodyClear: "User input resumed."
         )
-
-        _ = active  // reserved for future signals that need the active list
     }
 
-    /// Apply a single posture signal and fire a user notification when the
-    /// reason's active state actually flips (rising or falling edge). When
-    /// the Trust Center toggle for the signal is off, we clear the reason
-    /// unconditionally so a stale "still firing" doesn't linger after the
-    /// user disables it.
-    private func applyPostureSignal(
-        _ reason: EffectiveTrust.DegradationReason,
+    /// Read a boolean reading and, if it flipped state since the last tick,
+    /// send one notification. When the per-signal toggle is off we still
+    /// track state so we don't emit a stale-edge notification the moment
+    /// the user re-enables it.
+    private func checkSignal(
+        key: String,
         enabled: Bool,
         sensorID: String,
         readingKey: String,
-        snapshots: [SensorSnapshot]
+        snapshots: [SensorSnapshot],
+        titleActive: String,
+        titleClear: String,
+        bodyActive: String,
+        bodyClear: String
     ) {
-        let active: Bool
-        if !enabled {
-            active = false
-        } else if let snap = snapshots.first(where: { $0.sensorID == sensorID }),
-                  let reading = snap.readings.first(where: { $0.key == readingKey }),
-                  case .boolean(let value) = reading.value {
-            active = value
+        let value: Bool
+        if let snap = snapshots.first(where: { $0.sensorID == sensorID }),
+           let reading = snap.readings.first(where: { $0.key == readingKey }),
+           case .boolean(let v) = reading.value {
+            value = v
         } else {
-            // Sensor missing / reading missing — treat as inactive rather than
-            // leaving the previous state stuck.
-            active = false
+            value = false
         }
-        let edge = EffectiveTrust.shared.setReason(reason, active: active)
-        if edge {
-            Notifier.postureSignal(reason, active: active)
+        let previous = signalEdgeState[key] ?? false
+        signalEdgeState[key] = value
+        guard enabled, value != previous else { return }
+        if value {
+            Notifier.send(title: titleActive, body: bodyActive)
+        } else {
+            Notifier.send(title: titleClear, body: bodyClear)
         }
+    }
+
+    /// Compose the alert body for the camera signal — includes device names
+    /// pulled from the same snapshot that raised the boolean.
+    private func cameraBodyText(from snapshots: [SensorSnapshot]) -> String {
+        guard let snap = snapshots.first(where: { $0.sensorID == "com.mhds.enclave.sensors.camera" }),
+              let devices = snap.readings.first(where: { $0.key == "activeDevices" }),
+              case .strings(let names) = devices.value, !names.isEmpty else {
+            return "A camera is capturing now."
+        }
+        return "\(names.joined(separator: ", ")) is capturing now."
     }
 
     private func registerStaticEvaluators() {
@@ -351,7 +370,6 @@ final class Backend {
         let handler = RequestHandler(
             store: profileStore,
             rules: ruleStore,
-            guardrails: guardrailStore,
             places: placeStore,
             profileActions: profileActionStore,
             registry: pluginRegistry,
