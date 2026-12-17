@@ -19,6 +19,10 @@ import LaptopLidSensor
 import TimeOfDaySensor
 import HostAvailabilitySensor
 import CameraSensor
+import MicrophoneSensor
+import PersistenceSensor
+import NetworkPostureSensor
+import RemoteSessionSensor
 import ArpWatchSensor
 import IdleSensor
 import BuiltinEvaluator
@@ -40,15 +44,16 @@ import LockKeychainAction
 import NetworkLocationAction
 import DefaultPrinterAction
 import OnePasswordLockAction
+import NotifyActionPlugin
 
-/// Top-level coordinator. Owns the database, socket server, profile store,
-/// plugin loader, plugin registry, sensor coordinator, rule store, and rule engine.
+/// Top-level coordinator. Owns the database, socket server, YAML ConfigSyncManager,
+/// profile/rule/place/action stores, sensor coordinator, and boolean rule engine.
 final class Backend {
     let appDatabase: AppDatabase
     let profileStore: ProfileStore
     let ruleStore: RuleStore
-
     let placeStore: PlaceStore
+
     let pluginRegistry = PluginRegistry()
     let evaluatorRegistry = EvaluatorRegistry()
     let actionRegistry = ActionRegistry()
@@ -65,16 +70,23 @@ final class Backend {
         actionRegistry: actionRegistry,
         profileStore: profileStore
     )
+    lazy var configSync = ConfigSyncManager(
+        profileStore: profileStore,
+        ruleStore: ruleStore,
+        placeStore: placeStore,
+        actionStore: profileActionStore
+    )
+
     let startedAt = Date()
     private let locationAuthorizer = LocationAuthorizer()
 
-    /// Last-known boolean state per watchdog signal (`lid`, `camera`, ...).
-    /// Used to detect edges so we only notify on true → false / false → true
-    /// transitions, not every sensor tick. Not persisted — starts fresh on
-    /// each app launch, which means the first tick after boot will not fire
-    /// a notification even if a signal is already active (correct: alerts
-    /// should be about changes the user witnessed, not startup state).
+    private let alertLock = NSLock()
     private var signalEdgeState: [String: Bool] = [:]
+    private var customRuleEdgeState: [UUID: Bool] = [:]
+    private var customRuleLastFired: [UUID: Date] = [:]
+
+    /// Callback invoked when external YAML files are hot-reloaded on disk.
+    var onExternalConfigReloaded: (@Sendable () -> Void)?
 
     private lazy var pluginLoader = PluginLoader(registry: pluginRegistry, sensors: sensorCoordinator)
     private var socketServer: SocketServer?
@@ -86,68 +98,67 @@ final class Backend {
             fatalError("Failed to open database: \(error)")
         }
         profileStore = ProfileStore(db: appDatabase)
-        ruleStore = RuleStore(db: appDatabase)
-        placeStore = PlaceStore(db: appDatabase)
+        ruleStore    = RuleStore(db: appDatabase)
+        placeStore   = PlaceStore(db: appDatabase)
     }
 
     func start() {
         log("Starting Enclave backend (pid \(ProcessInfo.processInfo.processIdentifier))", EnclaveLogger.general)
 
-        // Register the PlaceLookup bridge before any sensors start so the
-        // LocationSensor's first tick can already resolve currentPlace.
-        // Cache warmup is async; the sensor tolerates an empty list.
         PlaceLookupBridge.shared.register(PlaceStoreLookupAdapter(placeStore))
         Task { [placeStore] in await placeStore.warmCache() }
+
         locationAuthorizer.onAuthorized = { [weak self] in
             guard let self else { return }
             Task { await self.sensorCoordinator.refreshAllSensors() }
         }
         locationAuthorizer.requestIfNeeded()
+
         setupSocketServer()
         registerStaticEvaluators()
         registerStaticActions()
         registerStaticPlugins()
         pluginLoader.discoverPlugins()
-        // Fire a user notification on every trust transition. Independent of
-        // any other observers — EffectiveTrust supports N observers.
-        EffectiveTrust.shared.addObserver { from, to in
-            Notifier.trustChanged(from: from, to: to)
+
+        EffectiveTrust.shared.addObserver { [weak self] from, to in
+            Task { [weak self] in
+                let snaps = await self?.sensorCoordinator.allSnapshots() ?? []
+                Notifier.trustChanged(from: from, to: to, snapshots: snaps)
+            }
         }
 
-        // Wire sensor updates → posture degradation → rule evaluation → profile activation.
-        // Order matters: degradation before activation, so guardrail transitions
-        // driven by the new active set see the correct EffectiveTrust value.
         Task { [weak self] in
             guard let self else { return }
+
+            await self.configSync.setOnExternalReload { [weak self] in
+                guard let self else { return }
+                await self.placeStore.warmCache()
+                await self.refreshDynamicSensorKeys()
+                self.onExternalConfigReloaded?()
+            }
+            await self.configSync.bootstrap()
+
             await self.sensorCoordinator.setSnapshotCallback { [weak self] snapshots in
                 guard let self else { return }
                 do {
                     let active = try await self.ruleEngine.evaluate(snapshots: snapshots)
-                    self.emitPostureAlerts(from: snapshots)
+                    await self.emitPostureAndCustomAlerts(from: snapshots)
                     await self.profileActivationManager.update(active)
                 } catch {
                     logError("Rule evaluation error: \(error)", EnclaveLogger.rules)
                 }
             }
+            await self.refreshDynamicSensorKeys()
         }
         log("Backend ready", EnclaveLogger.general)
     }
 
-    // MARK: - Posture degradation
+    // MARK: - Watchdogs & Custom Notification Rules
 
-    /// Fire notifications when watchdog signals cross an edge.
-    ///
-    /// Trust demotion is intentionally NOT wired here — trust is a pure
-    /// function of the currently-active profiles' declared trust levels.
-    /// If you want your Mac to be Untrusted when the lid closes, add a
-    /// profile rule that requires `lidClosed = false` on your Trusted
-    /// profile; the rule engine will deactivate it naturally.
-    ///
-    /// Each signal is gated by its individual `AlertSettings.notify*` toggle.
-    /// The last-known state per signal is cached in `signalEdgeState` so we
-    /// only notify on rising/falling transitions, not every tick.
-    private func emitPostureAlerts(from snapshots: [SensorSnapshot]) {
+    private func emitPostureAndCustomAlerts(from snapshots: [SensorSnapshot]) async {
         let s = AlertSettings.shared
+        let t = s.templates
+        let trust = EffectiveTrust.shared.trust
 
         checkSignal(
             key: "lid",
@@ -155,6 +166,7 @@ final class Backend {
             sensorID: "com.mhds.enclave.sensors.laptoplid",
             readingKey: "lidClosed",
             snapshots: snapshots,
+            source: "Watchdog · Lid",
             titleActive: "💻 Lid closed",
             titleClear: "💻 Lid opened",
             bodyActive: "Laptop lid closed.",
@@ -166,6 +178,7 @@ final class Backend {
             sensorID: "com.mhds.enclave.sensors.screenlock",
             readingKey: "locked",
             snapshots: snapshots,
+            source: "Watchdog · Lock",
             titleActive: "🔒 Screen locked",
             titleClear: "🔓 Screen unlocked",
             bodyActive: "Screen became locked.",
@@ -177,10 +190,59 @@ final class Backend {
             sensorID: "com.mhds.enclave.sensors.camera",
             readingKey: "active",
             snapshots: snapshots,
-            titleActive: "📷 Camera became active",
+            source: "Watchdog · Camera",
+            titleActive: NotificationTemplateEngine.render(t.cameraActiveTitle, snapshots: snapshots, trust: trust),
             titleClear: "📷 Camera turned off",
-            bodyActive: cameraBodyText(from: snapshots),
+            bodyActive: NotificationTemplateEngine.render(t.cameraActiveBody, snapshots: snapshots, trust: trust),
             bodyClear: "Camera activity ended."
+        )
+        checkSignal(
+            key: "microphone",
+            enabled: s.notifyOnMicrophoneActive,
+            sensorID: "com.mhds.enclave.sensors.microphone",
+            readingKey: "active",
+            snapshots: snapshots,
+            source: "Watchdog · Microphone",
+            titleActive: NotificationTemplateEngine.render(t.microphoneActiveTitle, snapshots: snapshots, trust: trust),
+            titleClear: "🎙️ Microphone turned off",
+            bodyActive: NotificationTemplateEngine.render(t.microphoneActiveBody, snapshots: snapshots, trust: trust),
+            bodyClear: "Microphone activity ended."
+        )
+        checkSignal(
+            key: "persistence",
+            enabled: s.notifyOnPersistenceAnomaly,
+            sensorID: "com.mhds.enclave.sensors.persistence",
+            readingKey: "anomaly",
+            snapshots: snapshots,
+            source: "Watchdog · Persistence",
+            titleActive: "🛡️ New Persistence Item Detected",
+            titleClear: "🛡️ Persistence Baseline Clean",
+            bodyActive: NotificationTemplateEngine.render("Unexpected item: {{persistence}}", snapshots: snapshots, trust: trust),
+            bodyClear: "Persistence inventory matches baseline."
+        )
+        checkSignal(
+            key: "remoteSession",
+            enabled: s.notifyOnRemoteSession,
+            sensorID: "com.mhds.enclave.sensors.remotesession",
+            readingKey: "active",
+            snapshots: snapshots,
+            source: "Watchdog · Remote Access",
+            titleActive: "🖥️ Incoming Remote Session",
+            titleClear: "🖥️ Remote Session Ended",
+            bodyActive: NotificationTemplateEngine.render("Active remote login: {{ssh}}", snapshots: snapshots, trust: trust),
+            bodyClear: "All remote sessions disconnected."
+        )
+        checkSignal(
+            key: "systemProxy",
+            enabled: s.notifyOnProxyChange,
+            sensorID: "com.mhds.enclave.sensors.networkposture",
+            readingKey: "proxyActive",
+            snapshots: snapshots,
+            source: "Watchdog · Proxy",
+            titleActive: "🌐 System Network Proxy Enabled",
+            titleClear: "🌐 System Network Proxy Disabled",
+            bodyActive: NotificationTemplateEngine.render("Traffic routed via {{proxy}}.", snapshots: snapshots, trust: trust),
+            bodyClear: "Direct network routing restored."
         )
         checkSignal(
             key: "arp",
@@ -188,9 +250,10 @@ final class Backend {
             sensorID: "com.mhds.enclave.sensors.arpwatch",
             readingKey: "anomaly",
             snapshots: snapshots,
-            titleActive: "🛰️ Network ARP anomaly",
+            source: "Watchdog · ARP",
+            titleActive: NotificationTemplateEngine.render(t.arpAnomalyTitle, snapshots: snapshots, trust: trust),
             titleClear: "🛰️ ARP anomaly cleared",
-            bodyActive: "Gateway MAC on this Wi-Fi network changed unexpectedly.",
+            bodyActive: NotificationTemplateEngine.render(t.arpAnomalyBody, snapshots: snapshots, trust: trust),
             bodyClear: "Gateway MAC matches the recorded baseline again."
         )
         checkSignal(
@@ -199,23 +262,54 @@ final class Backend {
             sensorID: "com.mhds.enclave.sensors.idle",
             readingKey: "inactive",
             snapshots: snapshots,
-            titleActive: "💤 Mac inactive",
+            source: "Watchdog · Idle",
+            titleActive: NotificationTemplateEngine.render(t.inactiveTitle, snapshots: snapshots, trust: trust),
             titleClear: "🖱️ Mac active",
-            bodyActive: "No keyboard or mouse input for a while.",
+            bodyActive: NotificationTemplateEngine.render(t.inactiveBody, snapshots: snapshots, trust: trust),
             bodyClear: "User input resumed."
         )
+
+        // Evaluate custom user-defined notification rules
+        for rule in s.customRules where rule.enabled {
+            let matched = await ruleEngine.evaluateStandaloneGroup(rule.when, snapshots: snapshots)
+            let shouldFire: (rising: Bool, allowed: Bool) = alertLock.withLock {
+                let prev = customRuleEdgeState[rule.id] ?? false
+                customRuleEdgeState[rule.id] = matched
+                guard matched != prev else { return (false, false) }
+                let now = Date()
+                if let last = customRuleLastFired[rule.id],
+                   now.timeIntervalSince(last) < Double(rule.cooldownSeconds) {
+                    return (matched, false)
+                }
+                if matched || rule.notifyOnClear {
+                    customRuleLastFired[rule.id] = now
+                    return (matched, true)
+                }
+                return (matched, false)
+            }
+
+            if shouldFire.allowed {
+                if shouldFire.rising {
+                    let title = NotificationTemplateEngine.render(rule.title, snapshots: snapshots, trust: trust)
+                    let body  = NotificationTemplateEngine.render(rule.body, snapshots: snapshots, trust: trust)
+                    Notifier.send(title: title, body: body, source: rule.name)
+                } else if rule.notifyOnClear {
+                    let rawTitle = rule.clearTitle.isEmpty ? "\(rule.name) cleared" : rule.clearTitle
+                    let title = NotificationTemplateEngine.render(rawTitle, snapshots: snapshots, trust: trust)
+                    let body  = NotificationTemplateEngine.render(rule.clearBody, snapshots: snapshots, trust: trust)
+                    Notifier.send(title: title, body: body, source: rule.name)
+                }
+            }
+        }
     }
 
-    /// Read a boolean reading and, if it flipped state since the last tick,
-    /// send one notification. When the per-signal toggle is off we still
-    /// track state so we don't emit a stale-edge notification the moment
-    /// the user re-enables it.
     private func checkSignal(
         key: String,
         enabled: Bool,
         sensorID: String,
         readingKey: String,
         snapshots: [SensorSnapshot],
+        source: String,
         titleActive: String,
         titleClear: String,
         bodyActive: String,
@@ -229,26 +323,20 @@ final class Backend {
         } else {
             value = false
         }
-        let previous = signalEdgeState[key] ?? false
-        signalEdgeState[key] = value
-        guard enabled, value != previous else { return }
+        let changed: Bool = alertLock.withLock {
+            let previous = signalEdgeState[key] ?? false
+            signalEdgeState[key] = value
+            return value != previous
+        }
+        guard enabled, changed else { return }
         if value {
-            Notifier.send(title: titleActive, body: bodyActive)
+            Notifier.send(title: titleActive, body: bodyActive, source: source)
         } else {
-            Notifier.send(title: titleClear, body: bodyClear)
+            Notifier.send(title: titleClear, body: bodyClear, source: source)
         }
     }
 
-    /// Compose the alert body for the camera signal — includes device names
-    /// pulled from the same snapshot that raised the boolean.
-    private func cameraBodyText(from snapshots: [SensorSnapshot]) -> String {
-        guard let snap = snapshots.first(where: { $0.sensorID == "com.mhds.enclave.sensors.camera" }),
-              let devices = snap.readings.first(where: { $0.key == "activeDevices" }),
-              case .strings(let names) = devices.value, !names.isEmpty else {
-            return "A camera is capturing now."
-        }
-        return "\(names.joined(separator: ", ")) is capturing now."
-    }
+    // MARK: - Plugin Registration
 
     private func registerStaticEvaluators() {
         Task {
@@ -258,6 +346,7 @@ final class Backend {
 
     private func registerStaticActions() {
         Task {
+            await actionRegistry.register(SendNotificationAction())
             await actionRegistry.register(ShellScriptAction())
             await actionRegistry.register(OpenAction())
             await actionRegistry.register(OpenURLAction())
@@ -287,8 +376,6 @@ final class Backend {
         }
     }
 
-    /// Registers plugins that are statically linked into the backend binary for development.
-    /// When plugins ship as proper .bundle files this list shrinks to nothing.
     private func registerStaticPlugins() {
         Task {
             await registerSensor(WiFiSensor())
@@ -309,44 +396,51 @@ final class Backend {
             await registerSensor(TimeOfDaySensor())
             await registerSensor(HostAvailabilitySensor())
             await registerSensor(CameraSensor())
+            await registerSensor(MicrophoneSensor())
+            await registerSensor(PersistenceSensor())
+            await registerSensor(NetworkPostureSensor())
+            await registerSensor(RemoteSessionSensor())
             await registerSensor(ArpWatchSensor())
             await registerSensor(IdleSensor())
             if LaptopLidSensor.isApplicable() {
                 await registerSensor(LaptopLidSensor())
             }
-            // After sensors are registered, push current rule keys to any dynamic sensors.
             await refreshDynamicSensorKeys()
         }
     }
 
-    /// Queries all rules and pushes each sensor's monitored key set to any
-    /// DynamicKeySensor that has rules referencing it, then forces an immediate
-    /// rule evaluation with current sensor snapshots.
-    ///
-    /// Called after any rule create, update, or delete. The explicit
-    /// triggerSnapshotCallback() at the end ensures that rule changes take effect
-    /// immediately even when no dynamic sensor happens to fire on its own (e.g.
-    /// a MountedVolume or WiFi rule that was just edited).
+    /// Pushes all enabled condition keys from profile condition trees AND custom
+    /// notification rules to dynamic sensors, then forces an immediate evaluation.
     func refreshDynamicSensorKeys() async {
         do {
-            let rules = try await ruleStore.list()
-            // Group enabled rule readingKeys by sensorID for dynamic sensors only.
-            var keysBySensor: [String: [String]] = [:]
-            for rule in rules where rule.enabled {
-                keysBySensor[rule.sensorID, default: []].append(rule.readingKey)
+            let profiles = try await profileStore.list()
+            let legacyRules = try await ruleStore.list()
+
+            var keysBySensor: [String: Set<String>] = [:]
+            for profile in profiles {
+                if let tree = profile.conditionTree {
+                    for cond in tree.allLeaves(enabledOnly: true) {
+                        keysBySensor[cond.sensorID, default: []].insert(cond.readingKey)
+                    }
+                }
             }
-            // For each dynamic sensor, pass its keys (or empty if no rules reference it).
+            for rule in legacyRules where rule.enabled {
+                keysBySensor[rule.sensorID, default: []].insert(rule.readingKey)
+            }
+            for nRule in AlertSettings.shared.customRules where nRule.enabled {
+                for cond in nRule.when.allLeaves(enabledOnly: true) {
+                    keysBySensor[cond.sensorID, default: []].insert(cond.readingKey)
+                }
+            }
+
             let dynamicIDs = await sensorCoordinator.dynamicSensorIDs()
             for id in dynamicIDs {
-                let keys = keysBySensor[id] ?? []
+                let keys = Array(keysBySensor[id] ?? [])
                 await sensorCoordinator.setMonitoredKeys(keys, forSensor: id)
             }
         } catch {
             logError("refreshDynamicSensorKeys error: \(error)", EnclaveLogger.rules)
         }
-        // Force an evaluation with current snapshots so that rule edits (negate
-        // toggle, weight change, enable/disable) take effect immediately regardless
-        // of whether any sensor happened to push a new snapshot on its own.
         await sensorCoordinator.triggerSnapshotCallback()
     }
 
@@ -386,5 +480,3 @@ final class Backend {
         log("Socket server active at \(EnclaveSocketPath)", EnclaveLogger.socket)
     }
 }
-
-// log() / logDebug() / logError() are defined in EnclaveLogger.swift

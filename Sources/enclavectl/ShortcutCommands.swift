@@ -10,7 +10,7 @@ struct ShortcutsCommand: AsyncParsableCommand {
     )
 }
 
-/// `cpctl shortcuts list`
+/// `enclavectl shortcuts list`
 ///
 /// Enumerates all macOS Shortcuts available to the current user by running:
 ///

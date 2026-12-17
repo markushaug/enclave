@@ -2,11 +2,7 @@ import Foundation
 import GRDB
 import EnclaveSDK
 
-/// Persists profiles to SQLite via GRDB.
-///
-/// All methods are async; callers `await` them exactly as they did with the
-/// previous in-memory implementation — the actor boundary and call sites are
-/// unchanged.
+/// Persists profiles (including their boolean `ConditionGroup` tree) to SQLite via GRDB.
 actor ProfileStore {
     private let db: AppDatabase
 
@@ -17,19 +13,23 @@ actor ProfileStore {
     // MARK: - CRUD
 
     func create(
+        id: UUID = UUID(),
         name: String,
         parentID: UUID?,
         exclusive: Bool,
         confidenceThreshold: Double = 1.0,
-        trustLevel: TrustLevel = .untrusted
+        trustLevel: TrustLevel = .untrusted,
+        conditionTree: ConditionGroup? = nil
     ) async throws -> Profile {
         try await assertNameAvailable(name, excludingID: nil)
         let profile = Profile(
+            id: id,
             name: name,
             parentID: parentID,
             exclusive: exclusive,
             confidenceThreshold: confidenceThreshold,
-            trustLevel: trustLevel
+            trustLevel: trustLevel,
+            conditionTree: conditionTree ?? ConditionGroup(combinator: .all, children: [])
         )
         let record = ProfileRecord(profile)
         try await db.dbQueue.write { db in try record.insert(db) }
@@ -52,7 +52,8 @@ actor ProfileStore {
         parentID: UUID?,
         exclusive: Bool,
         confidenceThreshold: Double,
-        trustLevel: TrustLevel
+        trustLevel: TrustLevel,
+        conditionTree: ConditionGroup? = nil
     ) async throws -> Profile {
         try await assertNameAvailable(name, excludingID: id)
         let existing = try await get(id)
@@ -63,8 +64,11 @@ actor ProfileStore {
             exclusive: exclusive,
             confidenceThreshold: confidenceThreshold,
             trustLevel: trustLevel,
+            conditionTree: conditionTree ?? existing.conditionTree,
             createdAt: existing.createdAt,
-            updatedAt: Date()
+            updatedAt: Date(),
+            lastActivatedAt: existing.lastActivatedAt,
+            lastDeactivatedAt: existing.lastDeactivatedAt
         )
         let record = ProfileRecord(updated)
         try await db.dbQueue.write { db in
@@ -135,7 +139,6 @@ actor ProfileStore {
 
 // MARK: - Record type
 
-/// Internal GRDB record. Keeps the SDK's Profile struct free of database concerns.
 private struct ProfileRecord: Codable, FetchableRecord, PersistableRecord {
     static let databaseTableName = "profiles"
 
@@ -145,6 +148,7 @@ private struct ProfileRecord: Codable, FetchableRecord, PersistableRecord {
     var exclusive: Bool
     var confidenceThreshold: Double
     var trustLevel: String
+    var conditionTreeJson: String?
     var createdAt: String
     var updatedAt: String
     var lastActivatedAt: String?
@@ -159,6 +163,12 @@ private struct ProfileRecord: Codable, FetchableRecord, PersistableRecord {
         exclusive = profile.exclusive
         confidenceThreshold = profile.confidenceThreshold
         trustLevel = profile.trustLevel.rawValue
+        if let tree = profile.conditionTree,
+           let data = try? JSONEncoder().encode(tree) {
+            conditionTreeJson = String(data: data, encoding: .utf8)
+        } else {
+            conditionTreeJson = nil
+        }
         createdAt = Self.iso.string(from: profile.createdAt)
         updatedAt = Self.iso.string(from: profile.updatedAt)
         lastActivatedAt   = profile.lastActivatedAt.map   { Self.iso.string(from: $0) }
@@ -166,13 +176,21 @@ private struct ProfileRecord: Codable, FetchableRecord, PersistableRecord {
     }
 
     func toProfile() -> Profile {
-        Profile(
+        let decodedTree: ConditionGroup?
+        if let json = conditionTreeJson,
+           let data = json.data(using: .utf8) {
+            decodedTree = try? JSONDecoder().decode(ConditionGroup.self, from: data)
+        } else {
+            decodedTree = nil
+        }
+        return Profile(
             id: UUID(uuidString: id)!,
             name: name,
             parentID: parentId.flatMap(UUID.init(uuidString:)),
             exclusive: exclusive,
             confidenceThreshold: confidenceThreshold,
             trustLevel: TrustLevel.parseLegacy(trustLevel),
+            conditionTree: decodedTree,
             createdAt: Self.iso.date(from: createdAt) ?? Date(),
             updatedAt: Self.iso.date(from: updatedAt) ?? Date(),
             lastActivatedAt:   lastActivatedAt.flatMap   { Self.iso.date(from: $0) },

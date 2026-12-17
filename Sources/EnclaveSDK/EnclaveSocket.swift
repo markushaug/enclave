@@ -22,7 +22,7 @@ public var EnclaveSocketPath: String {
 
 // MARK: - Wire types
 
-/// A request sent from cpctl → app.
+/// A request sent from enclavectl → app.
 public struct EnclaveRequest: Codable, Sendable {
     public let id: String       // UUID string — echoed in the matching response
     public let method: String   // e.g. "profileList", "ruleCreate"
@@ -45,7 +45,7 @@ public struct EnclaveRequest: Codable, Sendable {
     }
 }
 
-/// A response sent from app → cpctl.
+/// A response sent from app → enclavectl.
 public struct EnclaveResponse: Codable, Sendable {
     public let id: String
     public let data: Data?    // JSON-encoded result (base64 in outer JSON)

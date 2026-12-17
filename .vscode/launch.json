@@ -4,41 +4,41 @@
             "type": "swift",
             "request": "launch",
             "args": [],
-            "cwd": "${workspaceFolder:ControlPlane}",
-            "name": "Debug ControlPlane",
-            "target": "ControlPlane",
+            "cwd": "${workspaceFolder}",
+            "name": "Debug Enclave",
+            "target": "Enclave",
             "configuration": "debug",
-            "preLaunchTask": "swift: Build Debug ControlPlane"
+            "preLaunchTask": "swift: Build Debug Enclave"
         },
         {
             "type": "swift",
             "request": "launch",
             "args": [],
-            "cwd": "${workspaceFolder:ControlPlane}",
-            "name": "Release ControlPlane",
-            "target": "ControlPlane",
+            "cwd": "${workspaceFolder}",
+            "name": "Release Enclave",
+            "target": "Enclave",
             "configuration": "release",
-            "preLaunchTask": "swift: Build Release ControlPlane"
+            "preLaunchTask": "swift: Build Release Enclave"
         },
         {
             "type": "swift",
             "request": "launch",
             "args": [],
-            "cwd": "${workspaceFolder:ControlPlane}",
-            "name": "Debug cpctl",
-            "target": "cpctl",
+            "cwd": "${workspaceFolder}",
+            "name": "Debug enclavectl",
+            "target": "enclavectl",
             "configuration": "debug",
-            "preLaunchTask": "swift: Build Debug cpctl"
+            "preLaunchTask": "swift: Build Debug enclavectl"
         },
         {
             "type": "swift",
             "request": "launch",
             "args": [],
-            "cwd": "${workspaceFolder:ControlPlane}",
-            "name": "Release cpctl",
-            "target": "cpctl",
+            "cwd": "${workspaceFolder}",
+            "name": "Release enclavectl",
+            "target": "enclavectl",
             "configuration": "release",
-            "preLaunchTask": "swift: Build Release cpctl"
+            "preLaunchTask": "swift: Build Release enclavectl"
         }
     ]
 }

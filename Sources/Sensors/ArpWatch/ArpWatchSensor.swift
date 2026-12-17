@@ -139,7 +139,7 @@ public final class ArpWatchSensor: BaseSensor {
     private func passiveReadings() -> [SensorReading] {
         [
             SensorReading(key: "anomaly", label: "Anomaly detected", value: .boolean(false)),
-            SensorReading(key: "reason",  label: "Reason",           value: .string("ARP watch disabled in Trust Center")),
+            SensorReading(key: "reason",  label: "Reason",           value: .string("ARP watch disabled in Threat Monitor")),
         ]
     }
 

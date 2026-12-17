@@ -201,10 +201,18 @@ final class XPCClient {
         return try await sendList(method: "evaluatorList")
     }
 
-    // MARK: - Active profiles
+    // MARK: - Active profiles & pinning
 
     func listActiveProfiles() async throws -> [ActiveProfile] {
         return try await sendList(method: "activeProfileList")
+    }
+
+    func pinProfile(id: UUID) async throws {
+        try await sendVoid(method: "profilePin", string1: id.uuidString)
+    }
+
+    func unpinProfile(id: UUID) async throws {
+        try await sendVoid(method: "profileUnpin", string1: id.uuidString)
     }
 
     // MARK: - Rule match status
@@ -212,6 +220,24 @@ final class XPCClient {
     /// Returns a map of rule UUID string → whether it matched in the last evaluation.
     func ruleMatchStatus() async throws -> [String: Bool] {
         return try await send(method: "ruleMatchStatus")
+    }
+
+    // MARK: - Config as Code
+
+    func getConfigInfo() async throws -> [String: String] {
+        return try await send(method: "configInfo")
+    }
+
+    func reloadConfig() async throws {
+        try await sendVoid(method: "configReload")
+    }
+
+    func exportConfig() async throws {
+        try await sendVoid(method: "configExport")
+    }
+
+    func sendNotification(title: String, body: String?) async throws -> [String: String] {
+        return try await send(method: "notifySend", string1: title, string2: body)
     }
 
     // MARK: - Private socket helpers

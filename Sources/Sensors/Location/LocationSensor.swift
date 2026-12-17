@@ -32,6 +32,11 @@ public final class LocationSensor: BaseSensor {
                 mgr.desiredAccuracy = kCLLocationAccuracyBest
                 locationManager = mgr
             }
+            if lastLocation == nil,
+               let cached = locationManager?.location,
+               abs(cached.timestamp.timeIntervalSinceNow) < 600 {
+                lastLocation = cached
+            }
             locationManager?.requestAlwaysAuthorization()
             locationManager?.startUpdatingLocation()
         }
@@ -76,13 +81,7 @@ public final class LocationSensor: BaseSensor {
                 value: .string(matched?.name ?? "")
             ))
         } else {
-            locationLogger.debug("[LocationSensor] no location available yet")
-            // Emit empty currentPlace even without a fix so rules don't stay stuck.
-            readings.append(SensorReading(
-                key: "currentPlace",
-                label: "Current Place",
-                value: .string("")
-            ))
+            locationLogger.debug("[LocationSensor] waiting for initial location fix")
         }
 
         publishSnapshot(readings: readings, isActive: true)

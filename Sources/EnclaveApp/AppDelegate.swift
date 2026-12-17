@@ -4,34 +4,35 @@ import UserNotifications
 import EnclaveSDK
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private var statusItem: NSStatusItem?
     private let backend = Backend()
     private var store: EnclaveStore!
     private var cancellables = Set<AnyCancellable>()
 
-    /// Kept so we can refresh its submenu without rebuilding the whole menu.
     private var runActionsMenuItem: NSMenuItem?
+    private var statusMuteMenuItem: NSMenuItem?
+    private var statusSoundMenuItem: NSMenuItem?
 
     // MARK: - Lifecycle
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        setupNotifications()
+        // Run as a full macOS app: visible in the Dock, App Switcher (⌘Tab),
+        // and the top-left Menu Bar next to the Apple logo, plus status bar shield.
+        NSApp.setActivationPolicy(.regular)
+
+        setupMainMenu()
         setupStatusItem()
         backend.start()
 
         store = EnclaveStore(backend: backend)
 
-        // Menu bar UI observes store state changes.
-        // Any of these can affect what's displayed in the dropdown or the icon.
         store.$activeProfiles
             .receive(on: DispatchQueue.main)
             .sink { [weak self] active in self?.rebuildProfileSection(active) }
             .store(in: &cancellables)
 
-        // Repaint the icon whenever effective trust changes, even without an
-        // active-profile change (e.g. lid closes → trust drops → icon flips).
         store.$effectiveTrust
             .receive(on: DispatchQueue.main)
             .sink { [weak self] trust in
@@ -46,8 +47,122 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in self?.rebuildRunActionsMenu() }
             .store(in: &cancellables)
 
-        Task { await store.setup() }
+        Task { @MainActor in
+            await store.setup()
+            PreferencesWindowController.show(store: store)
+            setupNotifications()
+        }
         EnclavectlInstaller.installIfNeeded()
+    }
+
+    /// Reopen the Enclave window whenever the user clicks the Enclave icon in the Dock.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag, let store {
+            PreferencesWindowController.show(store: store)
+        } else {
+            PreferencesWindowController.bringToFrontIfOpen()
+        }
+        return true
+    }
+
+    /// Keep Enclave running in the Dock & status bar when the window is closed (`⌘W`).
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    // MARK: - Native macOS Menu Bar (next to )
+
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        // 1. Enclave (Application) menu
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu(title: "Enclave")
+        appMenu.addItem(withTitle: "About Enclave", action: #selector(openAbout), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Settings…", action: #selector(openPreferences), keyEquivalent: ",")
+        appMenu.addItem(withTitle: "Enable Notifications", action: #selector(toggleMasterNotifications(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Alert Sound", action: #selector(toggleAlertSound(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Reload YAML Configuration", action: #selector(reloadYAMLConfig), keyEquivalent: "R")
+        appMenu.addItem(withTitle: "Open Configuration Folder", action: #selector(openConfigFolder), keyEquivalent: "")
+        appMenu.addItem(.separator())
+
+        let servicesItem = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+        let servicesMenu = NSMenu(title: "Services")
+        servicesItem.submenu = servicesMenu
+        NSApp.servicesMenu = servicesMenu
+        appMenu.addItem(servicesItem)
+
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide Enclave", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = NSMenuItem(title: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(hideOthers)
+        appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit Enclave", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        // 2. File menu
+        let fileMenuItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "File")
+        fileMenu.addItem(withTitle: "New Profile…", action: #selector(newProfileAction), keyEquivalent: "n")
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileMenuItem.submenu = fileMenu
+        mainMenu.addItem(fileMenuItem)
+
+        // 3. Edit menu
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        // 4. View menu (⌘1…⌘7 section shortcuts)
+        let viewMenuItem = NSMenuItem()
+        let viewMenu = NSMenu(title: "View")
+        for (idx, section) in PreferencesView.Section.allCases.enumerated() {
+            let item = NSMenuItem(
+                title: section.title,
+                action: #selector(navigateToSectionMenuItem(_:)),
+                keyEquivalent: "\(idx + 1)"
+            )
+            item.representedObject = section.rawValue
+            item.target = self
+            viewMenu.addItem(item)
+        }
+        viewMenuItem.submenu = viewMenu
+        mainMenu.addItem(viewMenuItem)
+
+        // 5. Window menu
+        let windowMenuItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenu.addItem(.separator())
+        windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        windowMenuItem.submenu = windowMenu
+        NSApp.windowsMenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(toggleMasterNotifications(_:)) {
+            menuItem.state = AlertSettings.shared.notificationsEnabled ? .on : .off
+        } else if menuItem.action == #selector(toggleAlertSound(_:)) {
+            menuItem.state = AlertSettings.shared.notificationSoundEnabled ? .on : .off
+        }
+        return true
     }
 
     // MARK: - Notifications
@@ -56,84 +171,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         center.removeAllPendingNotificationRequests()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
-            if let error { logError("Notification authorization error: \(error)", EnclaveLogger.setup) }
-            log("Notification permission: \(granted ? "granted" : "denied")", EnclaveLogger.setup)
-            if granted { Notifier.startup() }
+
+        let backendRef = backend
+        NotificationDeliveryBridge.shared.register { rawTitle, rawSub, rawBody, playSound, source, profile, trigger in
+            Task {
+                let snaps = await backendRef.sensorCoordinator.allSnapshots()
+                let trust = EffectiveTrust.shared.trust
+                let title = NotificationTemplateEngine.render(rawTitle, snapshots: snaps, trust: trust, profile: profile, trigger: trigger)
+                let sub   = rawSub.map { NotificationTemplateEngine.render($0, snapshots: snaps, trust: trust, profile: profile, trigger: trigger) }
+                let body  = rawBody.map { NotificationTemplateEngine.render($0, snapshots: snaps, trust: trust, profile: profile, trigger: trigger) }
+                Notifier.send(title: title, subtitle: sub, body: body, playSound: playSound, source: source)
+            }
+        }
+
+        Task { @MainActor in
+            let granted = await Notifier.requestAuthorizationInteractively()
+            if granted {
+                Notifier.startup()
+            }
         }
     }
 
-    // MARK: - Status Item
+    // MARK: - Status Item (Top-Right Menu Bar Shield)
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         guard let button = statusItem?.button else { return }
         button.imagePosition = .imageLeft
         button.setAccessibilityLabel("Enclave")
-        // Initial paint — nothing active, so the icon reflects Untrusted.
         applyStatusIcon(trust: .untrusted)
-        statusItem?.menu = buildMenu(active: [])
+        let menu = buildStatusMenu(active: [])
+        menu.delegate = self
+        statusItem?.menu = menu
     }
 
-    /// Paint the status-bar icon to reflect the current effective trust:
-    ///   - `.trusted`   → filled shield in green
-    ///   - `.untrusted` → outlined shield in the system label colour
-    ///
-    /// We deliberately do NOT use `isTemplate = true` — the fill vs outline is
-    /// itself the state signal, and template rendering would flatten both to
-    /// the same silhouette in menu-bar tint.
-    ///
-    /// Sizing: 17pt is what Apple uses for shield-family symbols in its own
-    /// menu-bar surfaces (Control Center Privacy, Focus). Smaller values (12–14pt)
-    /// render the shield as a blob that reads as a coloured dot at Retina scales.
     private func applyStatusIcon(trust: TrustLevel) {
         guard let button = statusItem?.button else { return }
         let symbolName: String
         let color: NSColor
         switch trust {
         case .trusted:
-            // Filled shield in green — reads as "protected" at any menu-bar size.
             symbolName = "shield.fill"
             color = .systemGreen
         case .untrusted:
-            // Outlined shield in the standard label colour — matches how macOS
-            // renders neutral menu-bar glyphs (WiFi, Bluetooth, etc.).
             symbolName = "shield"
             color = .labelColor
         }
-        // Hierarchical rendering preserves the internal contrast of multi-layer
-        // symbols. For single-layer symbols (plain shield / shield.fill) it
-        // behaves like a normal tint. Point size 18pt keeps the glyph clearly
-        // shield-shaped at Retina scales rather than blob-like.
         let config = NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
             .applying(.init(hierarchicalColor: color))
         guard let base = NSImage(systemSymbolName: symbolName,
                                   accessibilityDescription: "Enclave trust: \(trust.displayName)") else {
-            logError("Missing SF Symbol '\(symbolName)' — falling back to airplane", EnclaveLogger.setup)
-            button.image = NSImage(systemSymbolName: "airplane", accessibilityDescription: "Enclave")
+            button.image = NSImage(systemSymbolName: "shield", accessibilityDescription: "Enclave")
             return
         }
         button.image = base.withSymbolConfiguration(config)
     }
 
-    /// The effective trust of the current environment = highest trust among
-    /// active profiles. Untrusted < Unknown < Trusted.
     private func effectiveTrust(_ active: [ActiveProfile]) -> TrustLevel {
         active.map(\.profile.trustLevel).max() ?? .untrusted
     }
 
     private func updateStatusIcon(_ active: [ActiveProfile]) {
         guard let button = statusItem?.button else { return }
-        // Icon-only in the menu bar. Profile names are considered private and
-        // stay inside the app — see Preferences → Overview for the active list.
-        // The shield fill vs outline + colour is the sole trust indicator.
         applyStatusIcon(trust: EffectiveTrust.shared.trust)
         button.title = ""
-        _ = active  // still received via the observer for menu-header refresh
+        _ = active
     }
 
-    /// Refresh the header row of the status menu after a trust change that
-    /// wasn't caused by an active-profile transition. Cheap — one-item edit.
     private func refreshMenuHeader() {
         guard let menu = statusItem?.menu, let header = menu.items.first else { return }
         let trust = EffectiveTrust.shared.trust
@@ -141,26 +245,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         header.image = trustIcon(trust)
     }
 
-    // MARK: - Menu construction
+    // MARK: - Status Menu construction
 
-    /// Full menu rebuild. Called once on setup and never rebuilt in place
-    /// again — the trust header is patched by `refreshMenuHeader`, and the
-    /// menu no longer surfaces active profile names at all.
-    ///
-    /// Menu shape (top to bottom):
-    ///   • Trust header ("Trusted/Untrusted environment") with shield icon
-    ///   • separator
-    ///   • Run Action ▶ (submenu, populated dynamically)
-    ///   • Open Enclave…
-    ///   • separator
-    ///   • Quit Enclave
-    private func buildMenu(active: [ActiveProfile]) -> NSMenu {
+    private func buildStatusMenu(active: [ActiveProfile]) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        // Trust header. This is the ONLY status information we surface in the
-        // dropdown — active profile names live inside the app so a glance at
-        // the menu bar doesn't leak which environment you're in.
         let trust = effectiveTrust(active)
         let headerItem = NSMenuItem(title: headerTitle(trust: trust, active: active), action: nil, keyEquivalent: "")
         headerItem.isEnabled = false
@@ -169,18 +259,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        // Run Action flyout — populated by rebuildRunActionsMenu().
+        let openItem = NSMenuItem(
+            title: "Open Enclave…",
+            action: #selector(openPreferences),
+            keyEquivalent: ","
+        )
+        openItem.target = self
+        menu.addItem(openItem)
+
+        let muteItem = NSMenuItem(
+            title: "Enable Notifications",
+            action: #selector(toggleMasterNotifications(_:)),
+            keyEquivalent: ""
+        )
+        muteItem.target = self
+        muteItem.state = AlertSettings.shared.notificationsEnabled ? .on : .off
+        statusMuteMenuItem = muteItem
+        menu.addItem(muteItem)
+
+        let soundItem = NSMenuItem(
+            title: "Alert Sound",
+            action: #selector(toggleAlertSound(_:)),
+            keyEquivalent: ""
+        )
+        soundItem.target = self
+        soundItem.state = AlertSettings.shared.notificationSoundEnabled ? .on : .off
+        statusSoundMenuItem = soundItem
+        menu.addItem(soundItem)
+
         let runItem = NSMenuItem(title: "Run Action", action: nil, keyEquivalent: "")
         runItem.submenu = NSMenu(title: "Run Action")
         runActionsMenuItem = runItem
         menu.addItem(runItem)
 
-        menu.addItem(
-            NSMenuItem(title: "Open Enclave…",
-                       action: #selector(openPreferences),
-                       keyEquivalent: ",")
-        )
         menu.addItem(.separator())
+
+        let aboutItem = NSMenuItem(
+            title: "About Enclave",
+            action: #selector(openAbout),
+            keyEquivalent: ""
+        )
+        aboutItem.target = self
+        menu.addItem(aboutItem)
+
         menu.addItem(
             NSMenuItem(title: "Quit Enclave",
                        action: #selector(NSApplication.terminate(_:)),
@@ -193,7 +314,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if active.isEmpty {
             return "No active environment"
         }
-        return "\(trust.displayName) environment"
+        let hasPin = active.contains(where: \.isPinned)
+        return hasPin ? "\(trust.displayName) environment · Pinned" : "\(trust.displayName) environment"
     }
 
     private func trustIcon(_ trust: TrustLevel) -> NSImage? {
@@ -216,7 +338,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let submenu = runActionsMenuItem?.submenu else { return }
         submenu.removeAllItems()
 
-        // Sort by profile name, then by creation date within a profile.
         let actions = store.profileActions.sorted { a, b in
             let nameA = store.profiles.first { $0.id == a.profileID }?.name ?? ""
             let nameB = store.profiles.first { $0.id == b.profileID }?.name ?? ""
@@ -230,7 +351,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // Group by profile with a section header for each.
         var lastProfileID: UUID? = nil
         for action in actions {
             let profileName = store.profiles.first { $0.id == action.profileID }?.name ?? "Unknown Profile"
@@ -260,52 +380,86 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func runActionItem(_ sender: NSMenuItem) {
         guard let action = sender.representedObject as? ProfileAction else { return }
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            guard let profile = self.store.profiles.first(where: { $0.id == action.profileID }) else {
-                log("Run Action: profile \(action.profileID) not found", EnclaveLogger.actions)
-                return
-            }
-            guard let plugin = await self.backend.actionRegistry.plugin(for: action.actionPluginID) else {
-                log("Run Action: plugin '\(action.actionPluginID)' not loaded", EnclaveLogger.actions)
-                return
-            }
-            do {
-                log("Run Action: executing \(action.actionPluginID) [\(action.trigger.rawValue)] for \"\(profile.name)\"", EnclaveLogger.actions)
-                try await plugin.execute(trigger: action.trigger, profile: profile, config: action.config)
-                log("Run Action: done", EnclaveLogger.actions)
-            } catch {
-                logError("Run Action failed: \(error)", EnclaveLogger.actions)
-            }
+            await self?.store.runProfileAction(action)
         }
     }
 
-    // MARK: - Menu state refresh
-
-    /// Called whenever the active-profile set changes. Repaints the status
-    /// icon and freshens the trust header inside the dropdown. Profile names
-    /// are intentionally not surfaced in the menu bar UI.
     private func rebuildProfileSection(_ active: [ActiveProfile]) {
         updateStatusIcon(active)
         refreshMenuHeader()
     }
 
-    // MARK: - Actions
+    // MARK: - Menu Actions
 
     @objc private func openPreferences() {
-        Task { @MainActor in
-            PreferencesWindowController.show(store: store)
+        PreferencesWindowController.show(store: store)
+    }
+
+    @objc private func openAbout() {
+        PreferencesWindowController.show(store: store, section: .about)
+    }
+
+    @objc private func newProfileAction() {
+        PreferencesWindowController.showNewProfileWizard(store: store)
+    }
+
+    @objc private func navigateToSectionMenuItem(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let section = PreferencesView.Section(rawValue: raw) else { return }
+        PreferencesWindowController.show(store: store, section: section)
+    }
+
+    @objc private func toggleMasterNotifications(_ sender: NSMenuItem) {
+        let next = !AlertSettings.shared.notificationsEnabled
+        AlertSettings.shared.notificationsEnabled = next
+        statusMuteMenuItem?.state = next ? .on : .off
+        if !next {
+            EnclaveBannerHUD.shared.dismiss()
         }
+        store?.syncNotificationsToYAML()
+    }
+
+    @objc private func toggleAlertSound(_ sender: NSMenuItem) {
+        let next = !AlertSettings.shared.notificationSoundEnabled
+        AlertSettings.shared.notificationSoundEnabled = next
+        statusSoundMenuItem?.state = next ? .on : .off
+        store?.syncNotificationsToYAML()
+    }
+
+    @objc private func reloadYAMLConfig() {
+        Task { @MainActor [weak self] in
+            await self?.store.reloadConfigFromDisk()
+        }
+    }
+
+    @objc private func openConfigFolder() {
+        guard let url = store?.configDirectoryURL else { return }
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(url)
     }
 }
 
-// MARK: - UNUserNotificationCenterDelegate
+extension AppDelegate: NSMenuDelegate {
+    func menuWillOpen(_ menu: NSMenu) {
+        statusMuteMenuItem?.state  = AlertSettings.shared.notificationsEnabled ? .on : .off
+        statusSoundMenuItem?.state = AlertSettings.shared.notificationSoundEnabled ? .on : .off
+    }
+}
 
 extension AppDelegate: UNUserNotificationCenterDelegate {
-    func userNotificationCenter(
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .sound])
+        guard AlertSettings.shared.notificationsEnabled else {
+            completionHandler([])
+            return
+        }
+        if AlertSettings.shared.notificationSoundEnabled {
+            completionHandler([.banner, .list, .sound])
+        } else {
+            completionHandler([.banner, .list])
+        }
     }
 }

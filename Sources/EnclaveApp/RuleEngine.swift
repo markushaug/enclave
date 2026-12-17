@@ -1,12 +1,11 @@
 import Foundation
 import EnclaveSDK
 
-/// Evaluates rules against current sensor snapshots to determine which profiles are active.
+/// Evaluates boolean condition trees (`ALL` / `ANY` / `NONE`) against current sensor snapshots.
 ///
-/// Call `evaluate(snapshots:)` whenever sensor data changes. The engine reads all
-/// enabled rules from `RuleStore`, tallies confidence per profile, and compares
-/// against each profile's `confidenceThreshold`. Results are cached in
-/// `currentActiveProfiles` for cheap XPC queries.
+/// Every profile owns a `ConditionGroup` tree (`profile.conditionTree`, falling back to
+/// `ConditionGroup.fromLegacyRules(...)` if absent). Evaluation populates `currentRuleMatches`
+/// with live `Bool` match state for every leaf condition AND every boolean group UUID.
 actor RuleEngine {
     private let ruleStore: RuleStore
     private let profileStore: ProfileStore
@@ -14,13 +13,9 @@ actor RuleEngine {
 
     private(set) var currentActiveProfiles: [ActiveProfile] = []
 
-    /// Most recent per-rule evaluation result. Keyed by rule UUID.
-    /// Populated after each `evaluate(snapshots:)` call.
+    /// Most recent per-condition and per-group evaluation result, keyed by node UUID.
     private(set) var currentRuleMatches: [UUID: Bool] = [:]
 
-    /// Called after every evaluation with the latest rule-match state and
-    /// per-profile confidence scores (including profiles below their threshold).
-    /// Keyed by rule / profile UUID respectively.
     private var onEvaluated: (@Sendable ([UUID: Bool], [UUID: Double]) -> Void)?
 
     func setOnEvaluated(_ callback: @escaping @Sendable ([UUID: Bool], [UUID: Double]) -> Void) {
@@ -37,87 +32,148 @@ actor RuleEngine {
         self.evaluatorRegistry = evaluatorRegistry
     }
 
-    // MARK: - Evaluation
+    // MARK: - Profile Evaluation
 
-    /// Re-evaluate all rules against the provided snapshots and update `currentActiveProfiles`.
-    ///
-    /// Confidence is computed using a multiplicative inverse (unconfidence) model:
-    ///
-    ///     unconfidence = ∏(1 − weight)  for each matching rule
-    ///     profile confidence = 1 − unconfidence
-    ///
-    /// This is the same algorithm the original ControlPlane app used. Two rules each with weight 0.6
-    /// produce combined confidence 1 − (0.4 × 0.4) = 0.84, rather than a raw sum of 1.2.
-    ///
-    /// Rules with `negate = true` have their raw match result inverted before contributing
-    /// to confidence: they match (and add weight) when the sensor condition is *absent*.
     @discardableResult
     func evaluate(snapshots: [SensorSnapshot]) async throws -> [ActiveProfile] {
-        let rules = try await ruleStore.list()
         let profiles = try await profileStore.list()
-
-        // Index snapshots by sensor ID for O(1) lookup.
+        let legacyRules = try await ruleStore.list()
+        let legacyByProfile = Dictionary(grouping: legacyRules, by: \.profileID)
         let snapshotIndex = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.sensorID, $0) })
 
-        // Track "unconfidence" per profile (starts at 1.0 = fully unconfident).
-        // For each matching rule: unconfidence *= (1 − rule.weight)
-        // Final confidence = 1 − unconfidence
-        var unconfidence: [UUID: Double] = [:]
-        var ruleMatches: [UUID: Bool] = [:]
+        var nodeMatches: [UUID: Bool] = [:]
+        var profileScores: [UUID: Double] = [:]
+        var candidates: [ActiveProfile] = []
 
-        for rule in rules where rule.enabled {
-            guard let snapshot = snapshotIndex[rule.sensorID] else {
-                log("[RuleEngine] rule '\(rule.name)' — no snapshot for sensor \(rule.sensorID), skipping", EnclaveLogger.rules)
-                continue
-            }
-            let reading = snapshot.readings.first(where: { $0.key == rule.readingKey })?.value
-
-            guard let evaluator = await evaluatorRegistry.evaluator(for: rule.evaluatorID) else {
-                log("Warning: evaluator '\(rule.evaluatorID)' not found for rule \(rule.id) — skipping", EnclaveLogger.rules)
-                continue
-            }
-
-            let rawMatch = evaluator.evaluate(reading: reading, operatorID: rule.operatorID, comparand: rule.comparand)
-            // Apply negation: a negated rule contributes when the condition is absent.
-            let matched = rule.negate ? !rawMatch : rawMatch
-            ruleMatches[rule.id] = matched
-
-            logDebug("[RuleEngine] rule '\(rule.name)' — key='\(rule.readingKey)' reading=\(String(describing: reading)) op=\(rule.operatorID) comparand=\(rule.comparand) negate=\(rule.negate) → matched=\(matched)", EnclaveLogger.rules)
-
+        for profile in profiles {
+            let tree = profile.conditionTree ?? ConditionGroup.fromLegacyRules(legacyByProfile[profile.id] ?? [])
+            let (matched, progressScore) = await evaluateRootGroup(
+                tree,
+                snapshotIndex: snapshotIndex,
+                matchesOut: &nodeMatches
+            )
+            profileScores[profile.id] = matched ? 1.0 : progressScore
             if matched {
-                let current = unconfidence[rule.profileID, default: 1.0]
-                unconfidence[rule.profileID] = current * (1.0 - rule.weight)
+                candidates.append(ActiveProfile(profile: profile, confidence: 1.0))
             }
         }
-        currentRuleMatches = ruleMatches
 
-        // Convert unconfidence → confidence and filter profiles that meet their threshold.
-        let profileIndex = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
-        let active = unconfidence.compactMap { (profileID, unc) -> ActiveProfile? in
-            let score = 1.0 - unc
-            guard let profile = profileIndex[profileID],
-                  score >= profile.confidenceThreshold else {
-                let name = profileIndex[profileID]?.name ?? profileID.uuidString
-                logDebug("[RuleEngine] profile '\(name)' — confidence \(1.0 - unc) below threshold \(profileIndex[profileID]?.confidenceThreshold ?? -1), not activating", EnclaveLogger.rules)
-                return nil
+        // Also evaluate custom notification rule trees so their live match dots stay current in the UI!
+        let customNotificationRules = AlertSettings.shared.customRules
+        for nRule in customNotificationRules {
+            let (matched, _) = await evaluateRootGroup(
+                nRule.when,
+                snapshotIndex: snapshotIndex,
+                matchesOut: &nodeMatches
+            )
+            nodeMatches[nRule.id] = matched
+        }
+
+        currentRuleMatches = nodeMatches
+
+        // Resolve `exclusive` profiles within each sibling group (same parentID).
+        let groupedByParent = Dictionary(grouping: candidates) { $0.profile.parentID }
+        var resolved: [ActiveProfile] = []
+        for (_, siblings) in groupedByParent {
+            let exclusives = siblings.filter { $0.profile.exclusive }
+            if let winner = exclusives.first {
+                resolved.append(winner)
+            } else {
+                resolved.append(contentsOf: siblings)
             }
-            return ActiveProfile(profile: profile, confidence: score)
-        }.sorted { $0.confidence > $1.confidence }
+        }
+        let active = resolved.sorted { $0.profile.name < $1.profile.name }
 
         currentActiveProfiles = active
+        onEvaluated?(nodeMatches, profileScores)
+        return active
+    }
 
-        // Build a confidence score for every profile, defaulting to 0.0 for profiles
-        // that had no matching rules (their unconfidence entry was never written).
-        // This lets the UI show progress toward the threshold even for inactive profiles.
-        if let callback = onEvaluated {
-            var profileConfidences: [UUID: Double] = [:]
-            for profile in profiles {
-                let unc = unconfidence[profile.id, default: 1.0]
-                profileConfidences[profile.id] = 1.0 - unc
+    // MARK: - Arbitrary Group Evaluation (used by Custom Notifications too)
+
+    func evaluateStandaloneGroup(_ group: ConditionGroup, snapshots: [SensorSnapshot]) async -> Bool {
+        let snapshotIndex = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.sensorID, $0) })
+        var scratch: [UUID: Bool] = [:]
+        let (matched, _) = await evaluateRootGroup(group, snapshotIndex: snapshotIndex, matchesOut: &scratch)
+        return matched
+    }
+
+    // MARK: - Recursive Boolean Evaluator
+
+    private func evaluateRootGroup(
+        _ group: ConditionGroup,
+        snapshotIndex: [String: SensorSnapshot],
+        matchesOut: inout [UUID: Bool]
+    ) async -> (matched: Bool, progressScore: Double) {
+        var enabledChildResults: [Bool] = []
+
+        for child in group.children {
+            switch child {
+            case .leaf(let cond):
+                guard cond.enabled else { continue }
+                let leafMatched = await evaluateLeaf(cond, snapshotIndex: snapshotIndex)
+                matchesOut[cond.id] = leafMatched
+                enabledChildResults.append(leafMatched)
+
+            case .group(let sub):
+                guard sub.hasEnabledConditions else { continue }
+                let (subMatched, _) = await evaluateRootGroup(sub, snapshotIndex: snapshotIndex, matchesOut: &matchesOut)
+                enabledChildResults.append(subMatched)
             }
-            callback(ruleMatches, profileConfidences)
         }
 
-        return active
+        guard !enabledChildResults.isEmpty else {
+            matchesOut[group.id] = false
+            return (false, 0.0)
+        }
+
+        let matched: Bool
+        let progress: Double
+        let trueCount = enabledChildResults.filter { $0 }.count
+        let total = enabledChildResults.count
+
+        switch group.combinator {
+        case .all:
+            matched = (trueCount == total)
+            progress = matched ? 1.0 : min(0.95, Double(trueCount) / Double(total))
+        case .any:
+            matched = (trueCount > 0)
+            progress = matched ? 1.0 : 0.0
+        case .none:
+            matched = (trueCount == 0)
+            progress = matched ? 1.0 : 0.0
+        }
+
+        matchesOut[group.id] = matched
+        return (matched, progress)
+    }
+
+    private func evaluateLeaf(
+        _ cond: RuleCondition,
+        snapshotIndex: [String: SensorSnapshot]
+    ) async -> Bool {
+        guard let snapshot = snapshotIndex[cond.sensorID] else {
+            return false
+        }
+        // Match reading key exact first, then case-insensitively as a gentle fallback
+        // (e.g. "SSID" vs "ssid" from older hand-entered rules).
+        let reading = snapshot.readings.first(where: { $0.key == cond.readingKey })?.value
+            ?? snapshot.readings.first(where: { $0.key.caseInsensitiveCompare(cond.readingKey) == .orderedSame })?.value
+
+        // If a static sensor hasn't emitted this reading yet (e.g. Location waiting for GPS fix),
+        // treat the condition as unresolved (false) rather than letting negation falsely match.
+        guard let reading else {
+            return false
+        }
+
+        guard let evaluator = await evaluatorRegistry.evaluator(for: cond.evaluatorID) else {
+            return false
+        }
+        let rawMatch = evaluator.evaluate(
+            reading: reading,
+            operatorID: cond.operatorID,
+            comparand: cond.comparand
+        )
+        return cond.negate ? !rawMatch : rawMatch
     }
 }

@@ -5,7 +5,7 @@ import os
 
 private let volumeLogger = Logger(subsystem: "com.mhds.enclave.app", category: "MountedVolumeSensor")
 
-public final class MountedVolumeSensor: BaseSensor {
+public final class MountedVolumeSensor: BaseSensor, @unchecked Sendable {
 
     public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.mountedvolume" }
     public override var pluginDisplayName: String { "Mounted Volume" }

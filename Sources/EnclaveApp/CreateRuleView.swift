@@ -2,63 +2,43 @@ import SwiftUI
 import AppKit
 import EnclaveSDK
 
-/// Sheet for creating or editing a rule on a profile.
-///
-/// Pass `existingRule` to open in edit mode; omit it (nil) for create mode.
-///
-/// Dynamic sensors (FilePresence, RunningApplication, HostAvailability, USB)
-/// don't emit readings until rules reference them. For those sensors the
-/// reading key is entered as free text (with a Browse button for FilePresence).
-///
-/// Bluetooth is special: it IS dynamic but emits per-MAC readings for every
-/// paired device. Those readings are shown as a device picker with a live
-/// connected/disconnected indicator instead of a free-text MAC address field.
+/// Sheet for creating or editing a boolean `RuleCondition` inside a profile or notification rule.
 struct CreateRuleView: View {
 
-    let profile: Profile
     @ObservedObject var store: EnclaveStore
-    /// When non-nil the sheet operates in edit mode, pre-populating all fields.
-    let existingRule: Rule?
-    let onSave: () -> Void
+    let existingCondition: RuleCondition?
+    let onCommit: (RuleCondition) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
-    @State private var ruleName        = ""
     @State private var sensorID        = ""
     @State private var readingKey      = ""
     @State private var operatorID      = ""
     @State private var comparandString = ""
-    @State private var weight          = 1.0
     @State private var negate          = false
-    @State private var ruleEnabled     = true
+    @State private var condEnabled     = true
 
-    private var isEditing: Bool { existingRule != nil }
+    private var isEditing: Bool { existingCondition != nil }
 
     init(
-        profile: Profile,
         store: EnclaveStore,
-        existingRule: Rule? = nil,
-        onSave: @escaping () -> Void = {}
+        existingCondition: RuleCondition? = nil,
+        onCommit: @escaping (RuleCondition) -> Void
     ) {
-        self.profile      = profile
-        self.store        = store
-        self.existingRule = existingRule
-        self.onSave       = onSave
+        self.store             = store
+        self.existingCondition = existingCondition
+        self.onCommit          = onCommit
 
-        // Pre-populate @State from the existing rule.
-        if let r = existingRule {
-            _ruleName        = State(initialValue: r.name)
-            _sensorID        = State(initialValue: r.sensorID)
-            _readingKey      = State(initialValue: r.readingKey)
-            _operatorID      = State(initialValue: r.operatorID)
-            _comparandString = State(initialValue: Self.comparandToString(r.comparand))
-            _weight          = State(initialValue: r.weight)
-            _negate          = State(initialValue: r.negate)
-            _ruleEnabled     = State(initialValue: r.enabled)
+        if let c = existingCondition {
+            _sensorID        = State(initialValue: c.sensorID)
+            _readingKey      = State(initialValue: c.readingKey)
+            _operatorID      = State(initialValue: c.operatorID)
+            _comparandString = State(initialValue: Self.comparandToString(c.comparand))
+            _negate          = State(initialValue: c.negate)
+            _condEnabled     = State(initialValue: c.enabled)
         }
     }
 
-    /// Convert an ObservationValue back to its editable string representation.
     private static func comparandToString(_ value: ObservationValue) -> String {
         switch value {
         case .boolean(let b): return b ? "true" : "false"
@@ -71,33 +51,18 @@ struct CreateRuleView: View {
 
     // MARK: - Derived
 
-    private var isDynamic: Bool {
-        store.dynamicSensorIDs.contains(sensorID)
-    }
+    private var isDynamic: Bool            { store.dynamicSensorIDs.contains(sensorID) }
+    private var isFilePresence: Bool       { sensorID == "com.mhds.enclave.sensors.filepresence" }
+    private var isBluetooth: Bool          { sensorID == "com.mhds.enclave.sensors.bluetooth" }
+    private var isRunningApplication: Bool { sensorID == "com.mhds.enclave.sensors.runningapplication" }
+    private var isBonjourSensor: Bool      { sensorID == "com.mhds.enclave.sensors.hostavailability" }
+    private var isPlaceReading: Bool       { sensorID == "com.mhds.enclave.sensors.location" && readingKey == "currentPlace" }
 
-    private var isFilePresence: Bool {
-        sensorID == "com.mhds.enclave.sensors.filepresence"
-    }
-
-    private var isBluetooth: Bool {
-        sensorID == "com.mhds.enclave.sensors.bluetooth"
-    }
-
-    private var isRunningApplication: Bool {
-        sensorID == "com.mhds.enclave.sensors.runningapplication"
-    }
-
-    private var isBonjourSensor: Bool {
-        sensorID == "com.mhds.enclave.sensors.hostavailability"
-    }
-
-    /// All device names currently discovered by HostAvailabilitySensor, sorted.
     private var discoveredBonjourDevices: [String] {
         guard isBonjourSensor else { return [] }
         return (selectedSnapshot?.readings.map(\.label) ?? []).sorted()
     }
 
-    /// All regular user-facing applications currently running, sorted by display name.
     private var runningUserApps: [(name: String, bundleID: String)] {
         NSWorkspace.shared.runningApplications
             .compactMap { app -> (String, String)? in
@@ -109,7 +74,6 @@ struct CreateRuleView: View {
             .sorted { $0.0 < $1.0 }
     }
 
-    /// Per-MAC readings from the Bluetooth snapshot (excludes the "devices" and "powered" keys).
     private var bluetoothDeviceReadings: [SensorReading] {
         guard isBluetooth, let snap = selectedSnapshot else { return [] }
         return snap.readings.filter { $0.key != "devices" && $0.key != "powered" }
@@ -120,23 +84,13 @@ struct CreateRuleView: View {
     }
 
     private var selectedReading: SensorReading? {
-        // Bluetooth and other dynamic sensors: look up by key in snapshot
-        if isDynamic {
-            return selectedSnapshot?.readings.first { $0.key == readingKey }
-        }
-        return selectedSnapshot?.readings.first { $0.key == readingKey }
+        selectedSnapshot?.readings.first { $0.key == readingKey }
     }
 
-    /// The ObservationValue type string for the current reading.
     private var valueType: String {
         if let r = selectedReading { return store.valueType(r.value) }
-        // All current dynamic sensors emit booleans
         if isDynamic { return "boolean" }
-        // When editing an existing rule whose reading is not currently present
-        // (e.g. a mounted volume that is unmounted, or a USB device not connected),
-        // preserve the comparand type from the stored rule rather than falling back
-        // to "string" — a type mismatch causes equals() to return false at eval time.
-        if let existing = existingRule { return store.valueType(existing.comparand) }
+        if let existing = existingCondition { return store.valueType(existing.comparand) }
         return "string"
     }
 
@@ -144,77 +98,74 @@ struct CreateRuleView: View {
         store.operators(for: valueType)
     }
 
+    private var requiresComparand: Bool {
+        operatorID != "isTrue" && operatorID != "isFalse"
+    }
+
     private var canSave: Bool {
         !sensorID.isEmpty
             && !readingKey.trimmingCharacters(in: .whitespaces).isEmpty
             && !operatorID.isEmpty
-            && !comparandString.isEmpty
+            && (!requiresComparand || !comparandString.isEmpty)
     }
 
     // MARK: - Body
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text(isEditing ? "Edit Rule" : "New Rule")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: 16) {
+            Text(isEditing ? "Edit Condition" : "Add Condition")
+                .font(.title3.weight(.semibold))
 
             Form {
                 sensorSection
                 readingKeySection
                 if !readingKey.trimmingCharacters(in: .whitespaces).isEmpty {
                     conditionSection
-                    weightSection
                 }
-                nameSection
                 if isEditing {
-                    Section {
-                        Toggle("Enabled", isOn: $ruleEnabled)
-                    } header: { Text("Status") }
+                    Section("Status") {
+                        Toggle("Condition enabled", isOn: $condEnabled)
+                    }
                 }
             }
             .formStyle(.grouped)
-
-            if canSave { rulePreview }
 
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(isEditing ? "Save Changes" : "Add Rule") { save() }
+                Button(isEditing ? "Save" : "Add Condition") { commit() }
                     .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
                     .disabled(!canSave)
             }
         }
         .padding(20)
-        .frame(width: 500, height: isEditing ? 620 : 580)
-        // Only seed sensor when creating; editing starts fully pre-populated.
+        .frame(width: 470, height: isEditing ? 460 : 420)
         .onAppear { if !isEditing { seedInitialSensor() } }
     }
 
     // MARK: - Sections
 
     private var sensorSection: some View {
-        Section {
-            Picker("Sensor", selection: $sensorID) {
+        Section("Sensor") {
+            Picker("Source", selection: $sensorID) {
                 Text("Choose…").tag("")
                 ForEach(store.snapshots.sorted(by: { $0.displayName < $1.displayName }), id: \.sensorID) { snap in
-                    HStack {
-                        Text(snap.displayName)
-                        if store.dynamicSensorIDs.contains(snap.sensorID) {
-                            Text("(dynamic)").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .tag(snap.sensorID)
+                    Text(snap.displayName).tag(snap.sensorID)
                 }
             }
-            .onChange(of: sensorID) { _ in resetBelowSensor() }
-        } header: { Text("Sensor") }
+            .onChange(of: sensorID) { oldVal, newVal in
+                guard oldVal != newVal else { return }
+                resetBelowSensor()
+            }
+        }
     }
 
     @ViewBuilder
     private var readingKeySection: some View {
         if !sensorID.isEmpty {
-            Section {
+            Section("Signal") {
                 if isBluetooth {
                     bluetoothDevicePicker
                 } else if isRunningApplication {
@@ -226,15 +177,14 @@ struct CreateRuleView: View {
                 } else if let snap = selectedSnapshot {
                     staticKeyPicker(snap)
                 }
-            } header: { Text("Reading") }
+            }
         }
     }
 
-    /// Picker showing all paired Bluetooth devices with a live connected/disconnected indicator.
     @ViewBuilder
     private var bluetoothDevicePicker: some View {
         if bluetoothDeviceReadings.isEmpty {
-            Text("No paired Bluetooth devices found")
+            Text("No paired Bluetooth devices found.")
                 .foregroundStyle(.secondary)
                 .font(.callout)
         } else {
@@ -242,122 +192,94 @@ struct CreateRuleView: View {
                 Text("Choose…").tag("")
                 ForEach(bluetoothDeviceReadings, id: \.key) { reading in
                     let isConnected = reading.value == .boolean(true)
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(isConnected ? Color.green : Color.secondary.opacity(0.4))
-                            .frame(width: 8, height: 8)
-                        Text(reading.label)
-                        Text(reading.key)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text(isConnected ? "Connected" : "Not connected")
-                            .font(.caption)
-                            .foregroundStyle(isConnected ? .green : .secondary)
-                    }
-                    .tag(reading.key)
+                    Text("\(reading.label) (\(isConnected ? "Connected" : "Disconnected"))")
+                        .tag(reading.key)
                 }
             }
-            .onChange(of: readingKey) { _ in
+            .onChange(of: readingKey) { oldVal, newVal in
+                guard oldVal != newVal else { return }
                 resetBelowKey()
                 comparandString = "true"
                 seedOperator()
             }
-
-            if !readingKey.isEmpty {
-                let device = bluetoothDeviceReadings.first { $0.key == readingKey }
-                let isConnected = device?.value == .boolean(true)
-                LabeledContent("Status") {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(isConnected ? Color.green : Color.secondary.opacity(0.4))
-                            .frame(width: 8, height: 8)
-                        Text(isConnected ? "Currently connected" : "Not currently connected")
-                            .foregroundStyle(isConnected ? .primary : .secondary)
-                    }
-                }
-            }
         }
     }
 
-    /// Picker of currently running regular (user-facing) applications.
-    /// The rule's readingKey is the bundle identifier; we show the localised app name.
     @ViewBuilder
     private var runningApplicationPicker: some View {
         let apps = runningUserApps
-        if apps.isEmpty {
-            Text("No user applications are currently running")
-                .foregroundStyle(.secondary)
-                .font(.callout)
-        } else {
-            Picker("Application", selection: $readingKey) {
+        if !apps.isEmpty {
+            Picker("Running App", selection: $readingKey) {
                 Text("Choose…").tag("")
                 ForEach(apps, id: \.bundleID) { app in
                     Text(app.name).tag(app.bundleID)
                 }
             }
-            .onChange(of: readingKey) { _ in
+            .onChange(of: readingKey) { oldVal, newVal in
+                guard oldVal != newVal else { return }
                 resetBelowKey()
-                if !readingKey.isEmpty {
+                if !newVal.isEmpty {
                     comparandString = "true"
                     seedOperator()
                 }
             }
         }
 
-        // Always show the bundle ID — acts as a display label when picked from the list,
-        // and as a manual-entry fallback for apps that are not currently running.
         LabeledContent("Bundle ID") {
-            TextField("com.apple.safari", text: $readingKey)
+            TextField("com.apple.Safari", text: $readingKey)
                 .textFieldStyle(.roundedBorder)
+                .onChange(of: readingKey) { _, newVal in
+                    if operatorID.isEmpty && !newVal.isEmpty {
+                        comparandString = "true"
+                        seedOperator()
+                    }
+                }
         }
-        Text("Only running apps appear in the list above. Type a bundle ID directly for apps that are not currently open.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
     }
 
-    /// Picker of Bonjour/mDNS devices currently visible on the local network.
-    /// The rule's readingKey is the device's friendly Bonjour name (e.g. "My NAS").
     @ViewBuilder
     private var bonjourDevicePicker: some View {
         let devices = discoveredBonjourDevices
-        if devices.isEmpty {
-            Text("No Bonjour devices found on the network yet")
-                .foregroundStyle(.secondary)
-                .font(.callout)
-        } else {
-            Picker("Device", selection: $readingKey) {
+        if !devices.isEmpty {
+            Picker("Discovered", selection: $readingKey) {
                 Text("Choose…").tag("")
                 ForEach(devices, id: \.self) { name in
                     Text(name).tag(name)
                 }
             }
-            .onChange(of: readingKey) { _ in
+            .onChange(of: readingKey) { oldVal, newVal in
+                guard oldVal != newVal else { return }
                 resetBelowKey()
-                if !readingKey.isEmpty {
+                if !newVal.isEmpty {
                     comparandString = "true"
                     seedOperator()
                 }
             }
         }
 
-        // Manual-entry fallback for devices not currently advertising.
-        LabeledContent("Device name") {
+        LabeledContent("Device Name") {
             TextField("My NAS", text: $readingKey)
                 .textFieldStyle(.roundedBorder)
+                .onChange(of: readingKey) { _, newVal in
+                    if operatorID.isEmpty && !newVal.isEmpty {
+                        comparandString = "true"
+                        seedOperator()
+                    }
+                }
         }
-        Text("Devices appear when they are advertising Bonjour services (same as Finder's Network sidebar). Enter a name manually for devices not currently on the network.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
     }
 
-    /// Free-text entry for dynamic sensors (the key IS the path / bundle ID / hostname).
     private var dynamicKeyField: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 TextField(dynamicKeyPlaceholder, text: $readingKey)
                     .textFieldStyle(.roundedBorder)
-                    .onChange(of: readingKey) { _ in resetBelowKey() }
+                    .onChange(of: readingKey) { _, newVal in
+                        if operatorID.isEmpty && !newVal.isEmpty {
+                            comparandString = "true"
+                            seedOperator()
+                        }
+                    }
 
                 if isFilePresence {
                     Button("Browse…") { browseForFile() }
@@ -370,47 +292,33 @@ struct CreateRuleView: View {
         }
     }
 
-    /// Picker from the snapshot's known readings (non-dynamic sensors).
     private func staticKeyPicker(_ snap: SensorSnapshot) -> some View {
         Group {
-            HStack {
-                Picker("Reading", selection: $readingKey) {
-                    Text("Choose…").tag("")
-                    ForEach(snap.readings, id: \.key) { r in
-                        HStack {
-                            Text(r.label)
-                            Text("(\(r.key))").font(.caption).foregroundStyle(.secondary)
-                        }
-                        .tag(r.key)
-                    }
-                }
-
-                if sensorID == "com.mhds.enclave.sensors.location" && readingKey == "coordinate" {
-                    Button("Use Current Location") {
-                        if let coordinateReading = snap.readings.first(where: { $0.key == "coordinate" }) {
-                            if case .string(let val) = coordinateReading.value {
-                                comparandString = val
-                            } else {
-                                comparandString = coordinateReading.value.description
-                            }
-                        }
-                    }
-                    .controlSize(.small)
+            Picker("Property", selection: $readingKey) {
+                Text("Choose…").tag("")
+                ForEach(snap.readings, id: \.key) { r in
+                    Text(r.label).tag(r.key)
                 }
             }
-            .onChange(of: readingKey) { _ in
+            .onChange(of: readingKey) { oldVal, newVal in
+                guard oldVal != newVal else { return }
                 resetBelowKey()
                 if let r = selectedReading {
-                    comparandString = r.value.description
+                    if isPlaceReading, comparandString.isEmpty, let firstPlace = store.places.first {
+                        comparandString = firstPlace.name
+                    } else {
+                        comparandString = r.value.description
+                    }
                     operatorID = store.operators(for: store.valueType(r.value)).first?.id ?? ""
                 }
             }
 
-            if let r = selectedReading {
-                LabeledContent("Current value") {
+            if let r = selectedReading, !r.value.description.isEmpty {
+                LabeledContent("Current") {
                     Text(r.value.description)
                         .foregroundStyle(.secondary)
-                        .font(.system(.body, design: .monospaced))
+                        .font(.system(.callout, design: .monospaced))
+                        .lineLimit(1)
                 }
             }
         }
@@ -418,78 +326,66 @@ struct CreateRuleView: View {
 
     @ViewBuilder
     private var conditionSection: some View {
-        Section {
-            Toggle("Negate (NOT)", isOn: $negate)
-
+        Section("Comparison") {
             if !availableOperators.isEmpty {
                 Picker("Operator", selection: $operatorID) {
-                    Text("Choose…").tag("")
                     ForEach(availableOperators) { op in
-                        Text("\(op.label)  (\(op.id))").tag(op.id)
+                        Text(friendlyOperatorName(op)).tag(op.id)
                     }
                 }
                 .onAppear { seedOperator() }
             }
 
-            comparandField
-        } header: { Text("Condition") }
-    }
-
-    private var weightSection: some View {
-        Section {
-            LabeledContent("Weight") {
-                HStack {
-                    Slider(value: $weight, in: 0.1...2.0, step: 0.1)
-                    Text(String(format: "%.1f", weight))
-                        .monospacedDigit()
-                        .frame(width: 36, alignment: .trailing)
-                }
+            if requiresComparand {
+                comparandField
             }
-        } header: { Text("Weight") }
+
+            Toggle("Invert match (NOT)", isOn: $negate)
+        }
     }
 
-    private var nameSection: some View {
-        Section {
-            TextField("Auto-generated if blank", text: $ruleName)
-                .textFieldStyle(.roundedBorder)
-        } header: { Text("Name (optional)") }
+    private func friendlyOperatorName(_ op: OperatorDescriptor) -> String {
+        switch op.id {
+        case "equals":             return "Equals (=)"
+        case "notEquals":          return "Does not equal (≠)"
+        case "greaterThan":        return "Greater than (>)"
+        case "lessThan":           return "Less than (<)"
+        case "greaterThanOrEqual": return "At least (≥)"
+        case "lessThanOrEqual":    return "At most (≤)"
+        default:                   return op.label
+        }
     }
 
-    // MARK: - Comparand field
-
-    /// Friendly true/false labels for the boolean comparand picker, tailored to each sensor.
     private var booleanLabels: (trueLabel: String, falseLabel: String) {
         switch sensorID {
-        case "com.mhds.enclave.sensors.networklink":
+        case "com.mhds.enclave.sensors.networklink",
+             "com.mhds.enclave.sensors.usb":
             return ("Connected", "Not connected")
         case "com.mhds.enclave.sensors.bluetooth":
-            // "powered" key describes the adapter state; MAC keys describe device connections.
             return readingKey == "powered"
                 ? ("Powered on", "Powered off")
                 : ("Connected", "Not connected")
-        case "com.mhds.enclave.sensors.usb":
-            return ("Connected", "Not connected")
         case "com.mhds.enclave.sensors.mountedvolume":
             return ("Mounted", "Not mounted")
-        case "com.mhds.enclave.sensors.filepresence":
+        case "com.mhds.enclave.sensors.filepresence",
+             "com.mhds.enclave.sensors.hostavailability":
             return ("Present", "Not present")
         case "com.mhds.enclave.sensors.runningapplication":
             return ("Running", "Not running")
-        case "com.mhds.enclave.sensors.hostavailability":
-            return ("Present", "Not present")
         case "com.mhds.enclave.sensors.screenlock":
             return ("Locked", "Unlocked")
         case "com.mhds.enclave.sensors.laptoplid":
             return ("Closed", "Open")
-        case "com.mhds.enclave.sensors.power":
-            return ("Yes", "No")
+        case "com.mhds.enclave.sensors.camera",
+             "com.mhds.enclave.sensors.microphone":
+            return ("Active", "Inactive")
+        case "com.mhds.enclave.sensors.arpwatch":
+            return ("Anomaly", "Normal")
         default:
-            return ("true", "false")
+            return ("True", "False")
         }
     }
 
-    /// Fixed options for string readings whose values come from a closed set.
-    /// Returns nil when the reading accepts free-form text.
     private var enumeratedStringOptions: [(label: String, value: String)]? {
         switch (sensorID, readingKey) {
         case ("com.mhds.enclave.sensors.power", "source"):
@@ -502,8 +398,21 @@ struct CreateRuleView: View {
 
     @ViewBuilder
     private var comparandField: some View {
-        if let options = enumeratedStringOptions {
-            // Closed-set string reading — show a radio-style picker instead of a text field.
+        if isPlaceReading && !store.places.isEmpty {
+            Picker("Place", selection: $comparandString) {
+                if !store.places.contains(where: { $0.name == comparandString }) && !comparandString.isEmpty {
+                    Text(comparandString).tag(comparandString)
+                }
+                ForEach(store.places) { place in
+                    Text(place.name).tag(place.name)
+                }
+            }
+            .onAppear {
+                if comparandString.isEmpty, let first = store.places.first {
+                    comparandString = first.name
+                }
+            }
+        } else if let options = enumeratedStringOptions {
             Picker("Value", selection: $comparandString) {
                 ForEach(options, id: \.value) { opt in
                     Text(opt.label).tag(opt.value)
@@ -515,59 +424,35 @@ struct CreateRuleView: View {
             switch valueType {
             case "boolean":
                 let labels = booleanLabels
-                Picker("Value", selection: $comparandString) {
+                Picker("State", selection: $comparandString) {
                     Text(labels.trueLabel).tag("true")
                     Text(labels.falseLabel).tag("false")
                 }
-                .pickerStyle(.radioGroup)
+                .pickerStyle(.segmented)
                 .onAppear { if comparandString.isEmpty { comparandString = "true" } }
 
             case "number":
                 LabeledContent("Value") {
-                    TextField("e.g. 42", text: $comparandString)
+                    TextField("0", text: $comparandString)
                         .textFieldStyle(.roundedBorder)
-                        .frame(maxWidth: 120)
+                        .frame(maxWidth: 140)
                 }
 
-            default: // string, strings
+            default:
                 LabeledContent("Value") {
-                    TextField("e.g. MyWifi", text: $comparandString)
+                    TextField("Expected value", text: $comparandString)
                         .textFieldStyle(.roundedBorder)
                 }
             }
         }
     }
 
-    // MARK: - Rule preview
-
-    private var rulePreview: some View {
-        GroupBox("Preview") {
-            let neg       = negate ? "NOT " : ""
-            let opLabel   = store.operators.first { $0.id == operatorID }?.label ?? operatorID
-            let sensorName = store.snapshot(for: sensorID)?.displayName ?? sensorID
-            Text(
-                "\(neg)\(sensorName) › \(readingKey.isEmpty ? "…" : readingKey)" +
-                " \(opLabel) \"\(comparandString)\"" +
-                "  (weight \(String(format: "%.1f", weight)))"
-            )
-            .font(.system(.body, design: .monospaced))
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    // MARK: - Dynamic sensor helpers
-
     private var dynamicKeyPlaceholder: String {
         switch sensorID {
         case "com.mhds.enclave.sensors.filepresence":
             return "/path/to/file"
-        case "com.mhds.enclave.sensors.runningapplication":
-            return "com.apple.safari"
-        case "com.mhds.enclave.sensors.hostavailability":
-            return "My NAS"
         case "com.mhds.enclave.sensors.usb":
-            return "vendorID:productID  e.g. 05ac:12a8"
+            return "vendorID:productID (e.g. 05ac:12a8)"
         default:
             return "key"
         }
@@ -576,19 +461,13 @@ struct CreateRuleView: View {
     private var dynamicKeyHint: String {
         switch sensorID {
         case "com.mhds.enclave.sensors.filepresence":
-            return "Absolute path to the file or directory to watch."
-        case "com.mhds.enclave.sensors.runningapplication":
-            return "Bundle identifier of the application (e.g. com.apple.safari)."
-        case "com.mhds.enclave.sensors.hostavailability":
-            return "Device name as shown in Finder's Network sidebar."
+            return "Absolute path to the file or folder to watch."
         case "com.mhds.enclave.sensors.usb":
-            return "USB vendor and product ID in hex, colon-separated."
+            return "USB vendor and product ID in hex, separated by a colon."
         default:
             return "Reading key for this sensor."
         }
     }
-
-    // MARK: - Browse for file
 
     private func browseForFile() {
         let panel = NSOpenPanel()
@@ -600,14 +479,10 @@ struct CreateRuleView: View {
 
         if panel.runModal() == .OK, let url = panel.url {
             readingKey = url.path
-            resetBelowKey()
-            // FilePresenceSensor always emits boolean
             comparandString = "true"
             seedOperator()
         }
     }
-
-    // MARK: - State helpers
 
     private func resetBelowSensor() {
         readingKey = ""
@@ -621,65 +496,40 @@ struct CreateRuleView: View {
     }
 
     private func seedOperator() {
-        if operatorID.isEmpty {
+        if operatorID.isEmpty || !availableOperators.contains(where: { $0.id == operatorID }) {
             operatorID = availableOperators.first?.id ?? ""
         }
     }
 
     private func seedInitialSensor() {
-        if sensorID.isEmpty, let first = store.snapshots.first {
-            sensorID = first.sensorID
+        if sensorID.isEmpty,
+           let wifi = store.snapshots.first(where: { $0.sensorID == "com.mhds.enclave.sensors.wifi" }) ?? store.snapshots.first {
+            sensorID = wifi.sensorID
         }
     }
 
-    // MARK: - Save
-
-    private func save() {
+    private func commit() {
         let trimmedKey = readingKey.trimmingCharacters(in: .whitespaces)
-        let name = ruleName.trimmingCharacters(in: .whitespaces).isEmpty
-            ? autoName(key: trimmedKey)
-            : ruleName.trimmingCharacters(in: .whitespaces)
-
         guard let comparand = makeComparand() else { return }
 
-        Task {
-            if let existing = existingRule {
-                await store.updateRule(
-                    existing,
-                    name: name,
-                    sensorID: sensorID,
-                    readingKey: trimmedKey,
-                    operatorID: operatorID,
-                    comparand: comparand,
-                    weight: weight,
-                    negate: negate,
-                    enabled: ruleEnabled
-                )
-            } else {
-                await store.createRule(
-                    name: name,
-                    profileID: profile.id,
-                    sensorID: sensorID,
-                    readingKey: trimmedKey,
-                    operatorID: operatorID,
-                    comparand: comparand,
-                    weight: weight,
-                    negate: negate
-                )
-            }
-            onSave()
-            dismiss()
-        }
-    }
-
-    private func autoName(key: String) -> String {
-        let sensorName = store.snapshot(for: sensorID)?.displayName ?? sensorID
-        let opLabel    = store.operators.first { $0.id == operatorID }?.label ?? operatorID
-        let keyShort   = key.count > 40 ? "…" + key.suffix(37) : key
-        return "\(sensorName) › \(keyShort) \(opLabel) \(comparandString)"
+        let result = RuleCondition(
+            id: existingCondition?.id ?? UUID(),
+            sensorID: sensorID,
+            readingKey: trimmedKey,
+            operatorID: operatorID,
+            comparand: comparand,
+            evaluatorID: existingCondition?.evaluatorID ?? "com.mhds.enclave.evaluator.basic",
+            negate: negate,
+            enabled: condEnabled
+        )
+        onCommit(result)
+        dismiss()
     }
 
     private func makeComparand() -> ObservationValue? {
+        if !requiresComparand {
+            return .boolean(operatorID == "isTrue")
+        }
         switch valueType {
         case "boolean":
             return .boolean(comparandString == "true")
@@ -687,17 +537,18 @@ struct CreateRuleView: View {
             guard let d = Double(comparandString) else { return nil }
             return .number(d)
         case "strings":
-            return .strings(
-                comparandString
-                    .split(separator: ",")
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty }
-            )
+            let parts = comparandString
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            if (operatorID == "contains" || operatorID == "notContains"), parts.count == 1 {
+                return .string(parts[0])
+            }
+            return .strings(parts)
         default:
             return .string(comparandString)
         }
     }
 }
 
-// Make OperatorDescriptor Identifiable for ForEach
 extension OperatorDescriptor: Identifiable {}

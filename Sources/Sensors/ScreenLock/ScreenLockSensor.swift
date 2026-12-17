@@ -1,7 +1,7 @@
 import Foundation
 import EnclaveSDK
 
-public final class ScreenLockSensor: BaseSensor {
+public final class ScreenLockSensor: BaseSensor, @unchecked Sendable {
 
     public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.screenlock" }
     public override var pluginDisplayName: String { "Screen Lock" }

@@ -20,7 +20,7 @@ public final class OpenURLAction: BaseAction {
             throw OpenURLActionError.malformedURL(string: urlString)
         }
         await MainActor.run {
-            NSWorkspace.shared.open(url)
+            _ = NSWorkspace.shared.open(url)
         }
     }
 

@@ -1,46 +1,75 @@
 import Foundation
 
-/// Checks whether enclavectl is installed and, if not, installs it from the app bundle.
+/// Installs and keeps `~/.local/bin/enclavectl` in sync with the bundled CLI binary.
 ///
-/// Called once at app launch. If the tool is already present at the install
-/// path we leave it alone — the user may have a newer version or a custom build.
-/// If it's missing we copy the bundled binary, codesign it, and notify the user.
+/// Called at app launch (`installIfNeeded()`) and available on demand from General Settings.
 enum EnclavectlInstaller {
 
-    // Install into ~/.local/bin — writable without elevated privileges and
-    // follows the XDG convention that most developer shell configs include.
-    private static let installDir  = URL(fileURLWithPath: NSHomeDirectory())
-                                         .appendingPathComponent(".local/bin").path
-    private static let installPath = (installDir as NSString)
-                                         .appendingPathComponent("enclavectl")
+    static let installDir  = URL(fileURLWithPath: NSHomeDirectory())
+                                 .appendingPathComponent(".local/bin").path
+    static let installPath = (installDir as NSString)
+                                 .appendingPathComponent("enclavectl")
+
+    static var isInstalled: Bool {
+        FileManager.default.isExecutableFile(atPath: installPath)
+    }
+
+    static var bundledPath: String? {
+        Bundle.main.path(forAuxiliaryExecutable: "enclavectl")
+    }
 
     static func installIfNeeded() {
-        if FileManager.default.fileExists(atPath: installPath) {
-            log("enclavectl already installed at \(installPath)", EnclaveLogger.setup)
-            return
-        }
-
-        // Bundle.main.path(forAuxiliaryExecutable:) resolves Contents/MacOS/<name>
-        guard let bundled = Bundle.main.path(forAuxiliaryExecutable: "enclavectl") else {
+        guard let bundled = bundledPath else {
             log("enclavectl not found in app bundle — skipping auto-install", EnclaveLogger.setup)
             return
         }
 
+        let fm = FileManager.default
+        let alreadyExists = fm.fileExists(atPath: installPath)
+        if alreadyExists, fm.contentsEqual(atPath: bundled, andPath: installPath) {
+            log("enclavectl already up to date at \(installPath)", EnclaveLogger.setup)
+            return
+        }
+
+        switch install(notifyOnFirstInstall: !alreadyExists) {
+        case .success(let path):
+            log("enclavectl synced to \(path)", EnclaveLogger.setup)
+        case .failure(let error):
+            logError("enclavectl auto-install failed: \(error)", EnclaveLogger.setup)
+        }
+    }
+
+    @discardableResult
+    static func install(notifyOnFirstInstall: Bool = false) -> Result<String, Error> {
+        guard let bundled = bundledPath else {
+            return .failure(NSError(
+                domain: "EnclavectlInstaller",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "enclavectl binary is not embedded in this app bundle. Build via `make run` to bundle it."]
+            ))
+        }
+
+        let fm = FileManager.default
         do {
-            try FileManager.default.createDirectory(
+            try fm.createDirectory(
                 atPath: installDir,
                 withIntermediateDirectories: true,
                 attributes: nil
             )
-            try FileManager.default.copyItem(atPath: bundled, toPath: installPath)
+            if fm.fileExists(atPath: installPath) {
+                try fm.removeItem(atPath: installPath)
+            }
+            try fm.copyItem(atPath: bundled, toPath: installPath)
             codesign(path: installPath)
-            log("enclavectl installed to \(installPath)", EnclaveLogger.setup)
-            Notifier.send(
-                title: "enclavectl installed",
-                body: "Command-line tool is available at \(installPath)"
-            )
+            if notifyOnFirstInstall {
+                Notifier.send(
+                    title: "enclavectl installed",
+                    body: "Command-line tool is available at ~/.local/bin/enclavectl"
+                )
+            }
+            return .success(installPath)
         } catch {
-            logError("enclavectl auto-install failed: \(error)", EnclaveLogger.setup)
+            return .failure(error)
         }
     }
 

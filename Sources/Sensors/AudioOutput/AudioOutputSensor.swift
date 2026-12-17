@@ -92,10 +92,10 @@ public final class AudioOutputSensor: BaseSensor {
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        var nameRef: CFString = "" as CFString
-        sz = UInt32(MemoryLayout<CFString>.size)
-        AudioObjectGetPropertyData(deviceID, &nameAddr, 0, nil, &sz, &nameRef)
-        let name = nameRef as String
+        var nameRef: Unmanaged<CFString>?
+        sz = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        let nameStatus = AudioObjectGetPropertyData(deviceID, &nameAddr, 0, nil, &sz, &nameRef)
+        let name = (nameStatus == kAudioHardwareNoError ? nameRef?.takeRetainedValue() as String? : nil) ?? ""
 
         // Device UID
         var uidAddr = AudioObjectPropertyAddress(
@@ -103,10 +103,10 @@ public final class AudioOutputSensor: BaseSensor {
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        var uidRef: CFString = "" as CFString
-        sz = UInt32(MemoryLayout<CFString>.size)
-        AudioObjectGetPropertyData(deviceID, &uidAddr, 0, nil, &sz, &uidRef)
-        let uid = uidRef as String
+        var uidRef: Unmanaged<CFString>?
+        sz = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        let uidStatus = AudioObjectGetPropertyData(deviceID, &uidAddr, 0, nil, &sz, &uidRef)
+        let uid = (uidStatus == kAudioHardwareNoError ? uidRef?.takeRetainedValue() as String? : nil) ?? ""
 
         publishSnapshot(readings: [
             SensorReading(key: "outputDevice",    label: "Output Device",     value: .string(name)),

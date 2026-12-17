@@ -117,7 +117,7 @@ extension HostAvailabilitySensor: NetServiceBrowserDelegate {
         guard let type_ = browsers.first(where: { $0.value === browser })?.key else { return }
         let name = service.name
         haLogger.debug("[\(type_, privacy: .public)] found: \(name, privacy: .public)")
-        lock.withLock { discovered[type_, default: []].insert(name) }
+        _ = lock.withLock { discovered[type_, default: []].insert(name) }
         if !moreComing { publishSnapshot() }
     }
 
@@ -129,7 +129,7 @@ extension HostAvailabilitySensor: NetServiceBrowserDelegate {
         guard let type_ = browsers.first(where: { $0.value === browser })?.key else { return }
         let name = service.name
         haLogger.debug("[\(type_, privacy: .public)] removed: \(name, privacy: .public)")
-        lock.withLock { discovered[type_]?.remove(name) }
+        _ = lock.withLock { discovered[type_]?.remove(name) }
         if !moreComing { publishSnapshot() }
     }
 

@@ -11,35 +11,35 @@
     <key>CFBundleExecutable</key>
     <string>Enclave</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>0.3.0</string>
 
     <!-- Standard app bundle type -->
     <key>CFBundlePackageType</key>
     <string>APPL</string>
 
-    <!-- Menu bar app: no Dock icon, no App Switcher entry -->
+    <!-- Standard macOS app: visible in Dock, App Switcher, and top-left Menu Bar -->
     <key>LSUIElement</key>
-    <true/>
+    <false/>
 
     <!-- Required for NSApplication to initialise correctly -->
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 
-    <!-- App icon (shown in notifications, About box, etc.) -->
+    <!-- App icon (shown in notifications, About box, Finder, etc.) -->
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
 
-    <!-- Copyright shown in the standard About panel -->
+    <!-- Copyright shown in the standard macOS About / Get Info panel -->
     <key>NSHumanReadableCopyright</key>
-    <string>Based on ControlPlane by David Symonds and Dustin Rue.</string>
+    <string>Copyright © 2026 Markus Haug. Based on ControlPlane by David Symonds, Dustin Rue, and contributors. Licensed under GNU GPL v2.0.</string>
 
     <!-- Location Services usage strings (shown in System Settings) -->
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Enclave reads your Wi-Fi network name and scans for nearby networks to determine which profile is active.</string>
+    <string>Enclave uses your location and Wi-Fi network to match Places, determine environment trust, and detect gateway anomalies.</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>Enclave reads your Wi-Fi network name and scans for nearby networks to determine which profile is active.</string>
+    <string>Enclave uses your location and Wi-Fi network to match Places, determine environment trust, and detect gateway anomalies.</string>
 
     <!-- Bluetooth usage string (shown in System Settings when sensor accesses Bluetooth) -->
     <key>NSBluetoothAlwaysUsageDescription</key>

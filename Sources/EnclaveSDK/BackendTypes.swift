@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Backend status
 
-/// Snapshot of backend health returned by `cpctl status`.
+/// Snapshot of backend health returned by `enclavectl status`.
 public struct BackendStatus: Sendable {
     public let pid: Int32
     public let version: String
@@ -68,7 +68,7 @@ extension BackendStatus: Codable {
 
 // MARK: - Evaluator info
 
-/// Metadata for a loaded evaluator plugin, returned by `cpctl evaluators list`.
+/// Metadata for a loaded evaluator plugin, returned by `enclavectl evaluators list`.
 public struct EvaluatorInfo: Codable, Sendable, Identifiable {
     public let id: String
     public let displayName: String
@@ -86,20 +86,34 @@ public struct EvaluatorInfo: Codable, Sendable, Identifiable {
 // MARK: - Active profile
 
 /// A profile that is currently active along with the confidence score that triggered it.
-public struct ActiveProfile: Codable, Sendable {
+public struct ActiveProfile: Codable, Sendable, Equatable {
     public let profile: Profile
-    /// Sum of matched rule weights at the time of last evaluation.
+    /// Combined confidence score at the time of last evaluation (1.0 when manually pinned).
     public let confidence: Double
+    /// True when the user manually pinned this profile active regardless of rule evaluation.
+    public let isPinned: Bool
 
-    public init(profile: Profile, confidence: Double) {
+    public init(profile: Profile, confidence: Double, isPinned: Bool = false) {
         self.profile = profile
         self.confidence = confidence
+        self.isPinned = isPinned
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case profile, confidence, isPinned
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        profile    = try c.decode(Profile.self, forKey: .profile)
+        confidence = try c.decode(Double.self, forKey: .confidence)
+        isPinned   = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
     }
 }
 
 // MARK: - Plugin info
 
-/// Metadata for a loaded plugin, returned by `cpctl plugins list`.
+/// Metadata for a loaded plugin, returned by `enclavectl plugins list`.
 public struct PluginInfo: Codable, Sendable, Identifiable {
     public let id: String           // pluginIdentifier
     public let displayName: String

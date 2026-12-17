@@ -38,7 +38,6 @@ public final class WiFiSensor: NSObject, SensorPlugin, ConfigurableSensor, PushS
 
     private let client = CWWiFiClient.shared()
     private var interface: CWInterface?
-    private var observers: [NSObjectProtocol] = []
     private var scanTask: Task<Void, Never>?
 
     // CLLocationManager is required to trigger the macOS location permission
@@ -78,8 +77,7 @@ public final class WiFiSensor: NSObject, SensorPlugin, ConfigurableSensor, PushS
         scanTask?.cancel()
         scanTask = nil
         try? client.stopMonitoringAllEvents()
-        for observer in observers { NotificationCenter.default.removeObserver(observer) }
-        observers.removeAll()
+        client.delegate = nil
         interface = nil
         locationManager?.delegate = nil
         locationManager = nil
@@ -210,26 +208,14 @@ public final class WiFiSensor: NSObject, SensorPlugin, ConfigurableSensor, PushS
     // MARK: - Snapshot
 
     private func subscribeToEvents() {
+        client.delegate = self
         let events: [CWEventType] = [.ssidDidChange, .bssidDidChange, .linkDidChange, .modeDidChange]
         for event in events { try? client.startMonitoringEvent(with: event) }
+    }
 
-        // The notification names are deprecated as API entry points but remain the only
-        // Swift-accessible notification bridge for CWWiFiClient on macOS 14.
-        let notificationNames: [Notification.Name] = [
-            .CWSSIDDidChange, .CWBSSIDDidChange, .CWLinkDidChange, .CWModeDidChange,
-        ]
-        for name in notificationNames {
-            let observer = NotificationCenter.default.addObserver(
-                forName: name, object: client, queue: nil
-            ) { [weak self] _ in
-                // On link-state change, trigger a scan cycle immediately so visible_networks
-                // reflects reality (e.g. just disconnected → start scanning right away).
-                guard let self else { return }
-                self.refreshSnapshot()
-                Task { await self.runScanIfNeeded() }
-            }
-            observers.append(observer)
-        }
+    private func handleWiFiEvent() {
+        refreshSnapshot()
+        Task { await self.runScanIfNeeded() }
     }
 
     private func refreshSnapshot() {
@@ -375,5 +361,25 @@ extension WiFiSensor: CLLocationManagerDelegate {
         default:
             break
         }
+    }
+}
+
+// MARK: - CWEventDelegate
+
+extension WiFiSensor: CWEventDelegate {
+    public func ssidDidChangeForWiFiInterface(withName interfaceName: String) {
+        handleWiFiEvent()
+    }
+
+    public func bssidDidChangeForWiFiInterface(withName interfaceName: String) {
+        handleWiFiEvent()
+    }
+
+    public func linkDidChangeForWiFiInterface(withName interfaceName: String) {
+        handleWiFiEvent()
+    }
+
+    public func modeDidChangeForWiFiInterface(withName interfaceName: String) {
+        handleWiFiEvent()
     }
 }

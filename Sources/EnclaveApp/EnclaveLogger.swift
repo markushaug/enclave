@@ -38,7 +38,7 @@ enum EnclaveLogger {
     static let plugins  = Logger(subsystem: subsystem, category: "Plugins")
     /// Unix-socket server
     static let socket   = Logger(subsystem: subsystem, category: "Socket")
-    /// App setup: location auth, cpctl installer, database
+    /// App setup: location auth, enclavectl installer, database
     static let setup    = Logger(subsystem: subsystem, category: "Setup")
 
     /// UserDefaults key for the persisted log level (stored as Int rawValue).

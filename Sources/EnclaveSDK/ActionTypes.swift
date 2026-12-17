@@ -13,7 +13,7 @@ public enum ActionTrigger: String, Codable, Sendable, CaseIterable {
 // MARK: - Config descriptor
 
 /// Describes one configuration key an action plugin accepts.
-/// Used by the UI and cpctl to show what can be configured.
+/// Used by the UI and enclavectl to show what can be configured.
 public struct ActionConfigDescriptor: Codable, Sendable {
     public let key: String
     public let label: String
@@ -38,7 +38,7 @@ public struct ActionConfigDescriptor: Codable, Sendable {
 
 // MARK: - Action type info
 
-/// Metadata for a loaded action plugin, returned by `cpctl action-types list`.
+/// Metadata for a loaded action plugin, returned by `enclavectl actions types`.
 public struct ActionTypeInfo: Codable, Sendable, Identifiable {
     public let id: String            // pluginIdentifier
     public let displayName: String

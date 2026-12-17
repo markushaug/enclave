@@ -1,27 +1,23 @@
 import SwiftUI
 import EnclaveSDK
 
-/// Root view for the Preferences window.
+/// Root view for the Enclave window.
 ///
-/// Uses a NavigationSplitView sidebar + detail layout modelled on macOS System Settings.
-/// Sections are: Overview (live status), Profiles, Sensors, General.
+/// Uses an explicit `columnVisibility = .all` with `.balanced` split view style
+/// so the primary left navigation sidebar never collapses when opening the app
+/// or switching to multi-column tabs like Profiles or Sensors.
 struct PreferencesView: View {
 
-    @StateObject private var store: EnclaveStore
-    @State private var selection: Section? = .overview
+    @ObservedObject var store: EnclaveStore
+    @ObservedObject var navigation: EnclaveNavigation
 
-    init(store: EnclaveStore) {
-        _store = StateObject(wrappedValue: store)
-    }
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
-    /// Sidebar sections in display order. Guardrails have been retired
-    /// entirely; Trust Center is now Threat Monitor (watchdog notifications
-    /// only, no trust demotion).
     enum Section: String, CaseIterable, Identifiable {
         case overview
         case profiles
+        case notifications
         case places
-        case threatMonitor
         case sensors
         case general
         case about
@@ -32,8 +28,8 @@ struct PreferencesView: View {
             switch self {
             case .overview:      return "Overview"
             case .profiles:      return "Profiles"
+            case .notifications: return "Notifications"
             case .places:        return "Places"
-            case .threatMonitor: return "Threat Monitor"
             case .sensors:       return "Sensors"
             case .general:       return "General"
             case .about:         return "About"
@@ -42,26 +38,38 @@ struct PreferencesView: View {
 
         var symbol: String {
             switch self {
-            case .overview:      return "gauge.with.dots.needle.67percent"
-            case .profiles:      return "person.2"
+            case .overview:      return "shield.lefthalf.filled"
+            case .profiles:      return "square.stack.3d.up"
+            case .notifications: return "bell.badge"
             case .places:        return "mappin.and.ellipse"
-            case .threatMonitor: return "shield.checkerboard"
-            case .sensors:       return "waveform.badge.magnifyingglass"
+            case .sensors:       return "waveform"
             case .general:       return "gearshape"
             case .about:         return "info.circle"
             }
         }
+
+        static let primarySections: [Section] = [.overview, .profiles, .notifications, .places]
+        static let systemSections:  [Section] = [.sensors, .general, .about]
+    }
+
+    private var activeSection: Section {
+        navigation.selection ?? .overview
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
-                .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
+                .navigationSplitViewColumnWidth(min: 176, ideal: 192, max: 224)
         } detail: {
             detail
-                .navigationSplitViewColumnWidth(min: 500, ideal: 700)
+                .navigationTitle("Enclave — \(activeSection.title)")
+                .navigationSplitViewColumnWidth(min: 620, ideal: 920)
         }
-        .frame(minWidth: 780, minHeight: 500)
+        .navigationSplitViewStyle(.balanced)
+        .frame(minWidth: 880, minHeight: 560)
+        .onAppear {
+            columnVisibility = .all
+        }
         .task { await store.refresh() }
         .alert("Error", isPresented: Binding(
             get: { store.errorMessage != nil },
@@ -76,9 +84,20 @@ struct PreferencesView: View {
     // MARK: - Sidebar
 
     private var sidebar: some View {
-        List(Section.allCases, selection: $selection) { section in
-            Label(section.title, systemImage: section.symbol)
-                .tag(section)
+        List(selection: $navigation.selection) {
+            SwiftUI.Section {
+                ForEach(Section.primarySections) { section in
+                    Label(section.title, systemImage: section.symbol)
+                        .tag(section)
+                }
+            }
+
+            SwiftUI.Section("System") {
+                ForEach(Section.systemSections) { section in
+                    Label(section.title, systemImage: section.symbol)
+                        .tag(section)
+                }
+            }
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) {
@@ -87,37 +106,49 @@ struct PreferencesView: View {
     }
 
     private var sidebarFooter: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Divider()
-            HStack(spacing: 6) {
-                Image(systemName: "airplane")
-                    .foregroundStyle(.secondary)
-                Text("Enclave")
-                    .font(.caption.weight(.semibold))
-                Spacer()
-                Text("\(activeCount) active")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-        }
-        .background(.thinMaterial)
-    }
+        let isTrusted = store.effectiveTrust == .trusted
+        let activeCount = store.activeProfiles.count
 
-    private var activeCount: Int { store.activeProfiles.count }
+        return Button {
+            navigation.selection = .overview
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Divider()
+                HStack(spacing: 7) {
+                    Image(systemName: isTrusted ? "shield.fill" : "shield")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(isTrusted ? Color.green : Color.secondary)
+                    Text(store.effectiveTrust.displayName)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(isTrusted ? .primary : .secondary)
+                    Spacer()
+                    if activeCount > 0 {
+                        Text("\(activeCount) active")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .background(.thinMaterial)
+        .help("Current environment trust — click for Overview")
+    }
 
     // MARK: - Detail
 
     @ViewBuilder
     private var detail: some View {
-        switch selection ?? .overview {
-        case .overview:      OverviewView(store: store)
-        case .profiles:      ProfilesTabView(store: store)
+        switch activeSection {
+        case .overview:      OverviewView(store: store, navigation: navigation)
+        case .profiles:      ProfilesTabView(store: store, navigation: navigation)
+        case .notifications: NotificationsView(store: store)
         case .places:        PlacesView(store: store)
-        case .threatMonitor: ThreatMonitorView(store: store)
         case .sensors:       SensorsTabView(store: store)
-        case .general:       GeneralSettingsView()
+        case .general:       GeneralSettingsView(store: store)
         case .about:         AboutView()
         }
     }

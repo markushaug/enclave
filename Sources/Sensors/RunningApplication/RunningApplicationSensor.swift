@@ -2,7 +2,7 @@ import Foundation
 import AppKit
 import EnclaveSDK
 
-public final class RunningApplicationSensor: BaseSensor, DynamicKeySensor {
+public final class RunningApplicationSensor: BaseSensor, DynamicKeySensor, @unchecked Sendable {
 
     public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.runningapplication" }
     public override var pluginDisplayName: String { "Running Application" }

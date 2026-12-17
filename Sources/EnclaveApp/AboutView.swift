@@ -1,19 +1,19 @@
 import SwiftUI
 import AppKit
 
-/// Simple About page rendered inside the Preferences sidebar.
+/// About page rendered inside the Enclave window.
 ///
-/// Deliberately understated — one card with app name, version, macOS version,
-/// credits, and a link to the source. No telemetry disclosure copy here; if
-/// we ever add network calls we'll change this.
+/// Displays the Enclave app icon, build details, copyright notice for Markus Haug,
+/// open-source lineage credits (ControlPlane by David Symonds, Dustin Rue, and
+/// contributors), third-party libraries, and GPL-2.0 license notice.
 struct AboutView: View {
 
     private var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.0"
     }
 
     private var buildNumber: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
     }
 
     private var systemVersion: String {
@@ -23,10 +23,11 @@ struct AboutView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) {
                 hero
-                infoCard
+                copyrightCard
                 creditsCard
+                buildCard
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -38,12 +39,22 @@ struct AboutView: View {
     private var hero: some View {
         HStack(spacing: 16) {
             appIcon
-                .frame(width: 72, height: 72)
+                .frame(width: 76, height: 76)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Enclave")
-                    .font(.largeTitle.weight(.semibold))
-                Text("Posture-aware automation for macOS.")
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Enclave")
+                        .font(.largeTitle.weight(.bold))
+                    Text("v\(appVersion)")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Text("Posture-aware environment trust & automation for macOS.")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
+                Text("Copyright © 2026 Markus Haug")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 2)
             }
             Spacer()
         }
@@ -56,49 +67,101 @@ struct AboutView: View {
                     .resizable()
                     .scaledToFit()
             } else {
-                Image(systemName: "airplane")
-                    .font(.system(size: 42))
-                    .foregroundStyle(Color.accentColor)
+                Image(systemName: "checkmark.shield.fill")
+                    .font(.system(size: 46))
+                    .foregroundStyle(.green)
             }
         }
     }
 
-    // MARK: - Info card
+    // MARK: - Copyright & License
 
-    private var infoCard: some View {
-        card(title: "About this build") {
-            row("Version", value: appVersion)
-            Divider()
-            row("Build", value: buildNumber)
-            Divider()
-            row("System", value: systemVersion)
+    private var copyrightCard: some View {
+        card(title: "Copyright & License") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Copyright © 2026 Markus Haug. All rights reserved under the terms of the GNU General Public License v2.0.")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.primary)
+
+                Text("Enclave is free and open-source software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 2 of the License, or (at your option) any later version. Distributed without any warranty.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Link(destination: URL(string: "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html")!) {
+                    Label("GNU General Public License v2.0", systemImage: "doc.text")
+                        .font(.caption)
+                }
+                .buttonStyle(.link)
+                .padding(.top, 2)
+            }
         }
     }
 
-    // MARK: - Credits card
+    // MARK: - Credits & Lineage
 
     private var creditsCard: some View {
-        card(title: "Credits") {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Enclave is a Swift rewrite of the original ControlPlane, created by David Symonds and maintained more recently by Dustin Rue and contributors.")
-                    .font(.callout)
-                    .foregroundStyle(.primary)
-                Text("The original project's sensor-and-rule model still shapes this one; the trust-zone, guardrail, and UI work are new to Enclave.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+        card(title: "Credits & Open-Source Acknowledgments") {
+            VStack(alignment: .leading, spacing: 10) {
+                creditRow(
+                    role: "Enclave Author & Maintainer",
+                    detail: "Markus Haug — two-state trust zones, recursive boolean rule logic, YAML Configuration-as-Code with live editor, Places geofencing, live security watchdogs (camera, microphone, persistence, remote SSH, proxy/VPN, ARP), inline shell & notification actions, and native macOS UI."
+                )
 
-                HStack(spacing: 12) {
+                Divider()
+
+                creditRow(
+                    role: "Upstream ControlPlane Project",
+                    detail: "Forked from the modern Swift rewrite of ControlPlane by Dustin Rue, originally created as MarcoPolo / ControlPlane by David Symonds, together with all open-source ControlPlane contributors."
+                )
+
+                HStack(spacing: 16) {
+                    Link(destination: URL(string: "https://github.com/markushaug/enclave")!) {
+                        Label("Enclave on GitHub", systemImage: "arrow.up.right.square")
+                    }
+                    .buttonStyle(.link)
+
                     Link(destination: URL(string: "https://github.com/dustinrue/ControlPlane")!) {
-                        Label("Original ControlPlane source", systemImage: "arrow.up.right.square")
+                        Label("Upstream ControlPlane", systemImage: "arrow.up.right.square")
                     }
                     .buttonStyle(.link)
                 }
-                .padding(.top, 4)
+                .font(.caption)
+
+                Divider()
+
+                creditRow(
+                    role: "Third-Party Libraries",
+                    detail: "GRDB.swift by Gwendal Roué (MIT License) · swift-argument-parser by Apple Inc. (Apache License 2.0)."
+                )
             }
+        }
+    }
+
+    // MARK: - Build info
+
+    private var buildCard: some View {
+        card(title: "Build Information") {
+            row("Version", value: "\(appVersion) (\(buildNumber))")
+            Divider()
+            row("System", value: systemVersion)
+            Divider()
+            row("Bundle ID", value: Bundle.main.bundleIdentifier ?? "com.mhds.enclave.app")
         }
     }
 
     // MARK: - Helpers
+
+    private func creditRow(role: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(role)
+                .font(.callout.weight(.semibold))
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
 
     private func row(_ label: String, value: String) -> some View {
         HStack {

@@ -15,6 +15,8 @@ struct Enclavectl: AsyncParsableCommand {
             ProfilesCommand.self,
             RulesCommand.self,
             ActionsCommand.self,
+            ConfigCommand.self,
+            NotifyCommand.self,
             EvaluatorsCommand.self,
             PluginsCommand.self,
             SensorsCommand.self,

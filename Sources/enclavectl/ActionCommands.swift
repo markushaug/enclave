@@ -63,7 +63,7 @@ struct ActionsAdd: AsyncParsableCommand {
     @Option(name: .long, help: "Profile name or UUID.")
     var profile: String
 
-    @Option(name: .long, help: "Action plugin ID (see: cpctl actions types).")
+    @Option(name: .long, help: "Action plugin ID (see: enclavectl actions types).")
     var type: String
 
     @Option(name: .long, help: "When to fire: onActivate or onDeactivate.")
@@ -153,7 +153,7 @@ struct ActionsRun: AsyncParsableCommand {
         discussion: "Useful for testing actions without needing to activate their profile."
     )
 
-    @Argument(help: "Action UUID (from `cpctl actions list --profile <name>`).")
+    @Argument(help: "Action UUID (from `enclavectl actions list --profile <name>`).")
     var id: String
 
     @Option(

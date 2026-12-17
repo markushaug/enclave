@@ -80,8 +80,10 @@ final class RequestHandler {
         case "profileUpdate":         return try await profileUpdate(id: s1(req), body: b(req))
         case "profileDelete":         try await profileDelete(id: s1(req)); return nil
 
-        // Active profiles
+        // Active profiles & manual pinning
         case "activeProfileList":     return try await activeProfileList()
+        case "profilePin":            try await profilePin(id: s1(req), pinned: true); return nil
+        case "profileUnpin":          try await profilePin(id: s1(req), pinned: false); return nil
 
         // Plugins
         case "pluginList":            return try await pluginList()
@@ -127,6 +129,14 @@ final class RequestHandler {
         case "placeUpdate":           return try await placeUpdate(id: s1(req), body: b(req))
         case "placeDelete":           try await placeDelete(id: s1(req)); return nil
 
+        // Configuration as Code (YAML)
+        case "configInfo":            return try await configInfo()
+        case "configReload":          try await backend.configSync.reloadAllFromDisk(); return nil
+        case "configExport":          await backend.configSync.exportAll(); return nil
+
+        // Notifications
+        case "notifySend":            return try await notifySend(title: s1(req), body: req.string2)
+
         default:
             throw EnclaveError.invalidData("Unknown method: \(req.method)")
         }
@@ -149,19 +159,21 @@ final class RequestHandler {
     // MARK: - Status
 
     private func statusGet() async throws -> Data {
-        let profileCount  = try await store.list().count
-        let ruleCount     = try await rules.list().count
-        let pluginCounts  = await registry.counts()
+        let profileCount   = try await store.list().count
+        let ruleCount      = try await rules.list().count
+        let pluginCounts   = await registry.counts()
+        let actionCount    = await actionTypes.list().count
         let evaluatorCount = await evaluators.count()
+        let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.0"
         let status = BackendStatus(
             pid: ProcessInfo.processInfo.processIdentifier,
-            version: "0.1.0",
+            version: appVersion,
             startedAt: backend.startedAt,
             profileCount: profileCount,
             ruleCount: ruleCount,
             pluginCounts: BackendStatus.PluginCounts(
                 sensors:      pluginCounts.sensors,
-                actions:      pluginCounts.actions,
+                actions:      max(pluginCounts.actions, actionCount),
                 intelligence: pluginCounts.intelligence,
                 evaluators:   evaluatorCount
             )
@@ -186,8 +198,10 @@ final class RequestHandler {
             parentID: req.parentID,
             exclusive: req.exclusive,
             confidenceThreshold: req.confidenceThreshold,
-            trustLevel: req.trustLevel
+            trustLevel: req.trustLevel,
+            conditionTree: req.conditionTree
         )
+        await backend.configSync.writeProfile(profile)
         return try encoder.encode(profile)
     }
 
@@ -199,23 +213,34 @@ final class RequestHandler {
             parentID: req.parentID,
             exclusive: req.exclusive,
             confidenceThreshold: req.confidenceThreshold,
-            trustLevel: req.trustLevel
+            trustLevel: req.trustLevel,
+            conditionTree: req.conditionTree
         )
-        // Force a fresh rule evaluation so a trust-level relabel propagates
-        // into EffectiveTrust (and therefore the menu-bar icon + trust
-        // guardrails) immediately, without waiting for the next sensor tick.
+        await backend.configSync.writeProfile(profile)
         await backend.refreshDynamicSensorKeys()
         return try encoder.encode(profile)
     }
 
     private func profileDelete(id: String) async throws {
-        try await store.delete(uuid(id))
+        let targetID = try uuid(id)
+        let old = try? await store.get(targetID)
+        try await store.delete(targetID)
+        if let old {
+            await backend.configSync.removeProfileFile(id: old.id, name: old.name)
+        }
+        await activationManager.setPinned(targetID, pinned: false)
+        await backend.refreshDynamicSensorKeys()
     }
 
-    // MARK: - Active profiles
+    // MARK: - Active profiles & manual pinning
 
     private func activeProfileList() async throws -> Data {
         try encoder.encode(await activationManager.currentActive())
+    }
+
+    private func profilePin(id: String, pinned: Bool) async throws {
+        let target = try await store.get(uuid(id))
+        await activationManager.setPinned(target.id, pinned: pinned)
     }
 
     // MARK: - Plugins
@@ -431,7 +456,38 @@ final class RequestHandler {
 
     private func placeDelete(id: String) async throws {
         try await places.delete(uuid(id))
+        await backend.configSync.writePlaces()
         await backend.refreshDynamicSensorKeys()
+    }
+
+    // MARK: - Config as Code
+
+    private func configInfo() async throws -> Data {
+        let dir = backend.configSync.rootDirectoryURL
+        let payload: [String: String] = [
+            "directory": dir.path,
+            "profilesDirectory": backend.configSync.profilesDirectoryURL.path,
+            "placesFile": backend.configSync.placesFileURL.path,
+            "notificationsFile": backend.configSync.notificationsFileURL.path,
+        ]
+        return try encoder.encode(payload)
+    }
+
+    // MARK: - Notifications
+
+    private func notifySend(title: String, body: String?) async throws -> Data {
+        let snaps = await sensors.allSnapshots()
+        let trust = EffectiveTrust.shared.trust
+        let renderedTitle = NotificationTemplateEngine.render(title, snapshots: snaps, trust: trust)
+        let renderedBody  = body.map { NotificationTemplateEngine.render($0, snapshots: snaps, trust: trust) }
+        Notifier.send(title: renderedTitle, body: renderedBody, source: "CLI")
+        let perm = await Notifier.currentPermission()
+        let payload: [String: String] = [
+            "delivered": "ok",
+            "macOSPermission": perm.statusLabel,
+            "floatingHUD": AlertSettings.shared.showFloatingHUD ? "shown" : "disabled",
+        ]
+        return try encoder.encode(payload)
     }
 
     // MARK: - Helpers

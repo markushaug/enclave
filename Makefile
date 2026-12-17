@@ -1,53 +1,66 @@
 SWIFT       := swift
 CONFIG      := debug
 INSTALL_DIR := $(HOME)/.local/bin
+USER_APPS   := $(HOME)/Applications
 
-# Per-arch build output directories (deterministic, no shell invocation needed)
-BIN_ARM  := .build/arm64-apple-macosx/$(CONFIG)
-BIN_X86  := .build/x86_64-apple-macosx/$(CONFIG)
-UNIV_DIR := .build/universal/$(CONFIG)
+UNIV_DIR    := .build/universal/$(CONFIG)
+STAGED_APP  := $(UNIV_DIR)/Enclave.app
+APP_BUNDLE  := $(USER_APPS)/Enclave.app
+INFO_PLIST  := Resources/Enclave-Info.plist
+ICON        := Resources/AppIcon.icns
 
-# The app bundle is assembled from the universal binaries
-APP_BUNDLE := $(UNIV_DIR)/Enclave.app
-APP_BINARY := $(APP_BUNDLE)/Contents/MacOS/Enclave
-INFO_PLIST := Resources/Enclave-Info.plist
-ICON       := Resources/AppIcon.icns
+# Auto-detect a real Apple codesigning identity in Keychain so macOS Notification Center
+# (usernoted), Launch at Login, and TCC permissions stay stably registered across builds.
+# Falls back to ad-hoc "-" if no Apple signing identity is present on the machine.
+CODESIGN_ID := $(shell security find-identity -v -p codesigning 2>/dev/null \
+	| awk -F '"' '/Apple Development:|Developer ID Application:/ { print $$2; exit }')
+ifeq ($(strip $(CODESIGN_ID)),)
+CODESIGN_ID := -
+endif
 
-.PHONY: all build install run clean
+.PHONY: all build install icon run clean
 
 ## Default: build universal binaries and install enclavectl
 all: build install
 
-## Build for arm64 and x86_64, then lipo into universal binaries
+## Regenerate AppIcon.icns and enclave-logo.png from vector generator
+icon:
+	$(SWIFT) scripts/generate-icon.swift
+
+## Build universal binaries (arm64 + x86_64) via SwiftPM and stage into $(UNIV_DIR)
 build:
-	$(SWIFT) build -c $(CONFIG) --arch arm64
-	$(SWIFT) build -c $(CONFIG) --arch x86_64
-	@mkdir -p $(UNIV_DIR)
-	lipo -create $(BIN_ARM)/Enclave     $(BIN_X86)/Enclave     -output $(UNIV_DIR)/Enclave
-	lipo -create $(BIN_ARM)/enclavectl  $(BIN_X86)/enclavectl  -output $(UNIV_DIR)/enclavectl
+	$(SWIFT) build -c $(CONFIG) --arch arm64 --arch x86_64
+	@BIN_DIR="$$($(SWIFT) build -c $(CONFIG) --arch arm64 --arch x86_64 --show-bin-path)" && \
+	mkdir -p "$(UNIV_DIR)" && \
+	cp "$$BIN_DIR/Enclave"    "$(UNIV_DIR)/Enclave" && \
+	cp "$$BIN_DIR/enclavectl" "$(UNIV_DIR)/enclavectl"
 	@echo "Universal binaries → $(UNIV_DIR)/"
 
 ## Install enclavectl to $(INSTALL_DIR)
 install: build
-	@mkdir -p $(INSTALL_DIR)
-	cp $(UNIV_DIR)/enclavectl $(INSTALL_DIR)/enclavectl
-	codesign --force --sign - $(INSTALL_DIR)/enclavectl
+	@mkdir -p "$(INSTALL_DIR)"
+	cp "$(UNIV_DIR)/enclavectl" "$(INSTALL_DIR)/enclavectl"
+	codesign --force --sign "$(CODESIGN_ID)" "$(INSTALL_DIR)/enclavectl"
 	@echo "Installed enclavectl → $(INSTALL_DIR)/enclavectl"
 
-## Assemble the app bundle, sign it, register it with LaunchServices, and launch it
+## Assemble Enclave.app into ~/Applications/Enclave.app, sign with real identity, and launch
 run: build install
-	@mkdir -p "$(APP_BUNDLE)/Contents/MacOS"
-	@mkdir -p "$(APP_BUNDLE)/Contents/Resources"
-	cp $(INFO_PLIST) "$(APP_BUNDLE)/Contents/Info.plist"
-	cp $(UNIV_DIR)/Enclave "$(APP_BINARY)"
-	cp $(UNIV_DIR)/enclavectl "$(APP_BUNDLE)/Contents/MacOS/enclavectl"
-	cp $(ICON) "$(APP_BUNDLE)/Contents/Resources/AppIcon.icns"
-	codesign --force --deep --sign - --identifier "com.mhds.enclave.app" "$(APP_BUNDLE)"
+	@mkdir -p "$(STAGED_APP)/Contents/MacOS"
+	@mkdir -p "$(STAGED_APP)/Contents/Resources"
+	cp "$(INFO_PLIST)" "$(STAGED_APP)/Contents/Info.plist"
+	cp "$(UNIV_DIR)/Enclave" "$(STAGED_APP)/Contents/MacOS/Enclave"
+	cp "$(UNIV_DIR)/enclavectl" "$(STAGED_APP)/Contents/MacOS/enclavectl"
+	cp "$(ICON)" "$(STAGED_APP)/Contents/Resources/AppIcon.icns"
+	codesign --force --sign "$(CODESIGN_ID)" "$(STAGED_APP)/Contents/MacOS/enclavectl"
+	codesign --force --sign "$(CODESIGN_ID)" --identifier "com.mhds.enclave.app" "$(STAGED_APP)"
+	@mkdir -p "$(USER_APPS)"
+	@rm -rf "$(APP_BUNDLE)"
+	cp -R "$(STAGED_APP)" "$(APP_BUNDLE)"
 	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
 		-f "$(APP_BUNDLE)"
 	-pkill -x Enclave 2>/dev/null; sleep 0.5
 	open "$(APP_BUNDLE)"
-	@echo "Enclave running from $(APP_BUNDLE)"
+	@echo "Enclave signed with '$(CODESIGN_ID)' and running from $(APP_BUNDLE)"
 
 ## Remove all build artifacts
 clean:

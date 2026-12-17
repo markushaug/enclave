@@ -2,7 +2,7 @@ import Foundation
 import AppKit
 import EnclaveSDK
 
-public final class ActiveApplicationSensor: BaseSensor {
+public final class ActiveApplicationSensor: BaseSensor, @unchecked Sendable {
 
     public override var pluginIdentifier: String  { "com.mhds.enclave.sensors.activeapplication" }
     public override var pluginDisplayName: String { "Active Application" }

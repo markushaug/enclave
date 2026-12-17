@@ -28,6 +28,10 @@ let package = Package(
         .library(name: "TimeOfDaySensor",           targets: ["TimeOfDaySensor"]),
         .library(name: "HostAvailabilitySensor",    targets: ["HostAvailabilitySensor"]),
         .library(name: "CameraSensor",              targets: ["CameraSensor"]),
+        .library(name: "MicrophoneSensor",          targets: ["MicrophoneSensor"]),
+        .library(name: "PersistenceSensor",         targets: ["PersistenceSensor"]),
+        .library(name: "NetworkPostureSensor",      targets: ["NetworkPostureSensor"]),
+        .library(name: "RemoteSessionSensor",       targets: ["RemoteSessionSensor"]),
         .library(name: "ArpWatchSensor",            targets: ["ArpWatchSensor"]),
         .library(name: "IdleSensor",                targets: ["IdleSensor"]),
 
@@ -53,6 +57,7 @@ let package = Package(
         .library(name: "NetworkLocationAction",    targets: ["NetworkLocationAction"]),
         .library(name: "DefaultPrinterAction",     targets: ["DefaultPrinterAction"]),
         .library(name: "OnePasswordLockAction",    targets: ["OnePasswordLockAction"]),
+        .library(name: "NotifyActionPlugin",       targets: ["NotifyActionPlugin"]),
 
         // Executables
         .executable(name: "Enclave",     targets: ["EnclaveApp"]),
@@ -218,6 +223,35 @@ let package = Package(
             ]
         ),
         .target(
+            name: "MicrophoneSensor",
+            dependencies: ["EnclaveSDK"],
+            path: "Sources/Sensors/Microphone",
+            linkerSettings: [
+                .linkedFramework("CoreAudio"),
+            ]
+        ),
+        .target(
+            name: "PersistenceSensor",
+            dependencies: ["EnclaveSDK"],
+            path: "Sources/Sensors/Persistence"
+        ),
+        .target(
+            name: "NetworkPostureSensor",
+            dependencies: ["EnclaveSDK"],
+            path: "Sources/Sensors/NetworkPosture",
+            linkerSettings: [
+                .linkedFramework("SystemConfiguration"),
+            ]
+        ),
+        .target(
+            name: "RemoteSessionSensor",
+            dependencies: ["EnclaveSDK"],
+            path: "Sources/Sensors/RemoteSession",
+            linkerSettings: [
+                .linkedFramework("CoreGraphics"),
+            ]
+        ),
+        .target(
             name: "ArpWatchSensor",
             dependencies: ["EnclaveSDK"],
             path: "Sources/Sensors/ArpWatch",
@@ -341,6 +375,14 @@ let package = Package(
             dependencies: ["EnclaveSDK"],
             path: "Sources/Actions/OnePasswordLock"
         ),
+        .target(
+            name: "NotifyActionPlugin",
+            dependencies: ["EnclaveSDK"],
+            path: "Sources/Actions/Notify",
+            linkerSettings: [
+                .linkedFramework("UserNotifications"),
+            ]
+        ),
 
         // MARK: - Main app
 
@@ -367,6 +409,10 @@ let package = Package(
                 "TimeOfDaySensor",
                 "HostAvailabilitySensor",
                 "CameraSensor",
+                "MicrophoneSensor",
+                "PersistenceSensor",
+                "NetworkPostureSensor",
+                "RemoteSessionSensor",
                 "ArpWatchSensor",
                 "IdleSensor",
                 "BuiltinEvaluator",
@@ -388,6 +434,7 @@ let package = Package(
                 "NetworkLocationAction",
                 "DefaultPrinterAction",
                 "OnePasswordLockAction",
+                "NotifyActionPlugin",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             path: "Sources/EnclaveApp",
@@ -409,6 +456,17 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "Sources/enclavectl"
+        ),
+
+        // MARK: - Tests
+
+        .testTarget(
+            name: "EnclaveTests",
+            dependencies: [
+                "EnclaveSDK",
+                "BuiltinEvaluator",
+            ],
+            path: "Tests/EnclaveTests"
         ),
     ]
 )

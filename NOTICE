@@ -1,0 +1,64 @@
+Enclave — Posture-Aware Environment Trust & Automation for macOS
+================================================================
+
+Copyright (C) 2026 Markus Haug <mh@haugmarkus.com>
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License in LICENSE for more details.
+
+----------------------------------------------------------------
+Upstream Attribution & Modification Notice (GPL-2.0 Section 2)
+----------------------------------------------------------------
+
+Enclave is a fork and derivative work of ControlPlane:
+  https://github.com/dustinrue/ControlPlane
+
+Original MarcoPolo / ControlPlane:
+  Copyright (C) David Symonds, Dustin Rue, and ControlPlane contributors.
+
+ControlPlane Modern Swift Rewrite:
+  Copyright (C) Dustin Rue and ControlPlane contributors.
+
+Major modifications and additions in Enclave by Markus Haug (2026):
+  - Rebranded to Enclave (`com.mhds.enclave.*`, `enclavectl` CLI, original
+    pure-CoreGraphics macOS squircle shield icon)
+  - Two-state environment Trust Zones (`Untrusted` by default, `Trusted` opt-in)
+    with trust-gated action execution and privacy-first menu-bar status shield
+  - Recursive Boolean Condition Trees (`ALL` / `ANY` / `NONE`, nestable to any
+    depth) replacing fuzzy confidence weights, with live per-clause evaluation
+  - Two-way YAML Configuration as Code (`~/.config/enclave/profiles/*.yaml`,
+    `places.yaml`, `notifications.yaml`) with pure-Swift YAML parser/emitter,
+    in-app syntax-highlighted YAML code editor, and automatic external hot-reload
+  - Named geographic Places with drift-tolerant radius matching and automatic
+    legacy coordinate rule migration
+  - Endpoint & Network Security Watchdogs (zero root, zero TCC spyware):
+    Camera Activity (`CoreMediaIO`), Microphone Activity (`CoreAudio` HAL),
+    Persistence Watch (`kqueue` on LaunchAgents/Daemons & SSH authorized_keys),
+    VPN & System Proxy Posture (`SCDynamicStore`), Remote Access Watch (`utmpx`),
+    ARP Spoof / Gateway MAC baseline monitor, and Inactivity (`CGEventSource`)
+  - First-class Notifications hub: live hardware telemetry badges, customizable
+    `{{variable}}` templates, custom boolean alert rules, master mute & alert
+    sound switches, floating HUD banner, and `SendNotificationAction` (`type: notify`)
+  - Upgraded `ShellScriptAction` (`type: shell`) supporting inline `/bin/zsh -lc`
+    commands and injected `ENCLAVE_*` environment variables
+  - 1Password vault locking action (`OnePasswordLockAction`)
+  - Manual profile pinning (`Pin Active`) in GUI and `enclavectl`
+  - Full Dock + Menu Bar macOS application lifecycle with guided 3-step profile
+    wizard and native macOS pickers for Shortcuts, Apps, Printers, and Locations
+
+----------------------------------------------------------------
+Third-Party Open-Source Libraries
+----------------------------------------------------------------
+
+- GRDB.swift (https://github.com/groue/GRDB.swift)
+  Copyright (C) Gwendal Roué — MIT License
+
+- swift-argument-parser (https://github.com/apple/swift-argument-parser)
+  Copyright (C) Apple Inc. and the Swift project authors — Apache License 2.0

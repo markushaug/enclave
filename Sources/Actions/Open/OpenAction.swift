@@ -17,7 +17,7 @@ public final class OpenAction: BaseAction {
             throw OpenActionError.missingPath
         }
         await MainActor.run {
-            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            _ = NSWorkspace.shared.open(URL(fileURLWithPath: path))
         }
     }
 

@@ -15,6 +15,8 @@ struct ProfilesCommand: AsyncParsableCommand {
             ProfilesUpdate.self,
             ProfilesDelete.self,
             ProfilesActive.self,
+            ProfilesPin.self,
+            ProfilesUnpin.self,
         ]
     )
 }
@@ -41,7 +43,7 @@ struct ProfilesList: AsyncParsableCommand {
         async let activeTask   = client.listActiveProfiles()
 
         let (profiles, activeProfiles) = try await (profilesTask, activeTask)
-        let activeIDs = Set(activeProfiles.map { $0.profile.id })
+        let activeByID = Dictionary(uniqueKeysWithValues: activeProfiles.map { ($0.profile.id, $0) })
 
         if json {
             print(try prettyJSON(profiles))
@@ -58,13 +60,17 @@ struct ProfilesList: AsyncParsableCommand {
             return
         }
 
-        print("\(col("NAME", 20))  \(col("ACTIVE", 6))  \(col("LAST ACTIVATED", 20))  \(col("LAST DEACTIVATED", 20))  ID")
-        print(String(repeating: "-", count: 118))
+        print("\(col("NAME", 20))  \(col("ACTIVE", 8))  \(col("TRUST", 10))  \(col("LAST ACTIVATED", 20))  ID")
+        print(String(repeating: "-", count: 102))
         for p in profiles {
-            let active    = activeIDs.contains(p.id) ? "✓" : "-"
-            let activated = p.lastActivatedAt.map   { relativeTime($0) } ?? "-"
-            let deactivated = p.lastDeactivatedAt.map { relativeTime($0) } ?? "-"
-            print("\(col(p.name, 20))  \(col(active, 6))  \(col(activated, 20))  \(col(deactivated, 20))  \(p.id.uuidString)")
+            let active: String
+            if let ap = activeByID[p.id] {
+                active = ap.isPinned ? "✓ (pin)" : "✓"
+            } else {
+                active = "-"
+            }
+            let activated = p.lastActivatedAt.map { relativeTime($0) } ?? "-"
+            print("\(col(p.name, 20))  \(col(active, 8))  \(col(p.trustLevel.displayName, 10))  \(col(activated, 20))  \(p.id.uuidString)")
         }
     }
 }
@@ -248,12 +254,49 @@ struct ProfilesActive: AsyncParsableCommand {
             return
         }
 
-        print("\(col("CONFIDENCE", 12))  \(col("NAME", 24))  ID")
-        print(String(repeating: "-", count: 80))
+        print("\(col("CONFIDENCE", 12))  \(col("SOURCE", 10))  \(col("TRUST", 10))  \(col("NAME", 24))  ID")
+        print(String(repeating: "-", count: 100))
         for a in active {
-            let score = String(format: "%.2f", a.confidence)
-            print("\(col(score, 12))  \(col(a.profile.name, 24))  \(a.profile.id.uuidString)")
+            let score  = String(format: "%.0f%%", a.confidence * 100)
+            let source = a.isPinned ? "pinned" : "rules"
+            print("\(col(score, 12))  \(col(source, 10))  \(col(a.profile.trustLevel.displayName, 10))  \(col(a.profile.name, 24))  \(a.profile.id.uuidString)")
         }
+    }
+}
+
+// MARK: - profiles pin / unpin
+
+struct ProfilesPin: AsyncParsableCommand {
+    static var configuration = CommandConfiguration(
+        commandName: "pin",
+        abstract: "Manually pin a profile active regardless of sensor readings."
+    )
+
+    @Argument(help: "Profile name or UUID.")
+    var profile: String
+
+    mutating func run() async throws {
+        let client = XPCClient()
+        let p = try await client.resolveProfile(profile)
+        try await client.pinProfile(id: p.id)
+        print("Pinned '\(p.name)' active.")
+    }
+}
+
+struct ProfilesUnpin: AsyncParsableCommand {
+    static var configuration = CommandConfiguration(
+        commandName: "unpin",
+        abstract: "Remove manual pin and return profile activation to rule evaluation."
+    )
+
+    @Argument(help: "Profile name or UUID.")
+    var profile: String
+
+    mutating func run() async throws {
+        let client = XPCClient()
+        let p = try await client.resolveProfile(profile)
+        try await client.unpinProfile(id: p.id)
+        print("Unpinned '\(p.name)'.")
     }
 }
 

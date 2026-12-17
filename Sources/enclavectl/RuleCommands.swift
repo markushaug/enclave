@@ -34,11 +34,12 @@ struct RulesList: AsyncParsableCommand {
 
     mutating func run() async throws {
         let client = XPCClient()
+        let profileFilter = profile
 
         // Fetch rules and match status concurrently.
         async let rulesTask: [Rule] = {
-            if let profile {
-                let p = try await client.resolveProfile(profile)
+            if let profileFilter {
+                let p = try await client.resolveProfile(profileFilter)
                 return try await client.listRules(forProfile: p.id)
             } else {
                 return try await client.listRules()

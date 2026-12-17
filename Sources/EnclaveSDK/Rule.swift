@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Operator descriptor
 
 /// Describes one comparison operator an evaluator plugin supports.
-/// Used by the UI and cpctl to populate operator choices.
+/// Used by the UI and enclavectl to populate operator choices.
 public struct OperatorDescriptor: Codable, Sendable, Equatable {
     /// Machine identifier used in Rule.operatorID, e.g. "equals".
     public let id: String

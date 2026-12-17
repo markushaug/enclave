@@ -1,179 +1,235 @@
 import SwiftUI
 import EnclaveSDK
 
-/// Detail panel for a single selected profile: metadata editor + Rules/Actions tabs.
+/// Responsive detail panel for a single selected profile:
+/// auto-saving header + Visual Boolean Conditions / Actions / YAML Code tabs.
 struct ProfileDetailView: View {
 
     let profile: Profile
     @ObservedObject var store: EnclaveStore
 
+    private enum DetailPane: Int {
+        case conditions = 0
+        case actions    = 1
+        case yaml       = 2
+    }
+
     @State private var editName: String
-    @State private var editThreshold: Double
     @State private var editExclusive: Bool
     @State private var editTrust: TrustLevel
-    @State private var detailTab = 0
+    @State private var activePane: DetailPane = .conditions
+    @State private var yamlFileURL: URL
 
     init(profile: Profile, store: EnclaveStore) {
         self.profile = profile
         self.store = store
         _editName      = State(initialValue: profile.name)
-        _editThreshold = State(initialValue: profile.confidenceThreshold)
         _editExclusive = State(initialValue: profile.exclusive)
         _editTrust     = State(initialValue: profile.trustLevel)
+        let defaultURL = store.configDirectoryURL
+            .appendingPathComponent("profiles/\(ConfigCodeCodec.slugify(profile.name)).yaml")
+        _yamlFileURL   = State(initialValue: defaultURL)
     }
 
-    private var rules:   [Rule]          { store.rules(for: profile.id) }
-    private var actions: [ProfileAction] { store.actions(for: profile.id) }
-    private var isActive: Bool           { store.isActive(profile.id) }
-
-    private var isDirty: Bool {
-        editName != profile.name
-        || editThreshold != profile.confidenceThreshold
-        || editExclusive != profile.exclusive
-        || editTrust != profile.trustLevel
-    }
+    private var conditionTree: ConditionGroup  { store.conditionTree(for: profile) }
+    private var leafCount:     Int             { conditionTree.allLeaves().count }
+    private var actions:       [ProfileAction] { store.actions(for: profile.id) }
+    private var isActive:      Bool            { store.isActive(profile.id) }
+    private var isPinned:      Bool            { store.isPinned(profile.id) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider()
-            TabView(selection: $detailTab) {
-                RulesListView(profile: profile, store: store)
-                    .tabItem { Text("Rules (\(rules.count))") }
-                    .tag(0)
-                ActionsListView(profile: profile, store: store)
-                    .tabItem { Text("Actions (\(actions.count))") }
-                    .tag(1)
-            }
+            paneContent
         }
+        .task(id: profile.name) {
+            yamlFileURL = await store.profileFileURL(for: profile)
+        }
+        .onChange(of: profile.name) { _, newName in
+            if editName != newName { editName = newName }
+        }
+        .onChange(of: profile.trustLevel) { _, newTrust in
+            if editTrust != newTrust { editTrust = newTrust }
+        }
+        .onChange(of: profile.exclusive) { _, newExcl in
+            if editExclusive != newExcl { editExclusive = newExcl }
+        }
+        .onDisappear { commitMetadataIfNeeded() }
     }
 
-    // MARK: - Header
+    // MARK: - Responsive Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
                 TrustBadge(level: editTrust)
                     .font(.title3)
 
                 TextField("Profile name", text: $editName)
                     .textFieldStyle(.plain)
                     .font(.title2.weight(.semibold))
-                    .onSubmit { saveIfChanged() }
+                    .onSubmit { commitMetadataIfNeeded() }
 
-                Spacer()
+                Spacer(minLength: 8)
 
                 statusPill
+
+                Button {
+                    Task { await store.togglePin(profile) }
+                } label: {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .foregroundStyle(isPinned ? Color.accentColor : Color.secondary)
+                        .frame(width: 26, height: 26)
+                }
+                .buttonStyle(.borderless)
+                .help(isPinned ? "Unpin profile (return to boolean conditions)" : "Pin profile active")
             }
 
-            HStack(spacing: 24) {
-                Picker("Trust", selection: $editTrust) {
-                    ForEach(TrustLevel.allCases, id: \.self) { level in
-                        Label(level.displayName, systemImage: level.symbolName).tag(level)
+            // Adapts gracefully between wide single-row and compact stacked layout
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 14) {
+                    trustPicker
+                    exclusiveToggle
+                    Spacer(minLength: 12)
+                    panePicker
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 14) {
+                        trustPicker
+                        exclusiveToggle
+                        Spacer()
                     }
-                }
-                .frame(maxWidth: 220)
-
-                HStack(spacing: 6) {
-                    Text("Threshold")
-                        .foregroundStyle(.secondary)
-                    Slider(value: $editThreshold, in: 0.1...5.0, step: 0.1)
-                        .frame(maxWidth: 160)
-                    Text(String(format: "%.1f", editThreshold))
-                        .monospacedDigit()
-                        .frame(width: 30, alignment: .leading)
-                        .foregroundStyle(.secondary)
-                }
-
-                Toggle("Exclusive", isOn: $editExclusive)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-
-                Spacer()
-
-                if isDirty {
-                    Button("Save") { saveIfChanged() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                    panePicker
                 }
             }
-            .font(.callout)
-
-            confidenceBar
         }
-        .padding()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+    }
+
+    private var trustPicker: some View {
+        Picker("", selection: $editTrust) {
+            ForEach(TrustLevel.allCases, id: \.self) { level in
+                Text(level.displayName).tag(level)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .onChange(of: editTrust) { _, _ in commitMetadata() }
+    }
+
+    private var exclusiveToggle: some View {
+        Toggle("Exclusive", isOn: $editExclusive)
+            .toggleStyle(.checkbox)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .help("Suppresses other active profiles when this profile matches")
+            .onChange(of: editExclusive) { _, _ in commitMetadata() }
+    }
+
+    private var panePicker: some View {
+        Picker("", selection: $activePane) {
+            Text("Conditions (\(leafCount))").tag(DetailPane.conditions)
+            Text("Actions (\(actions.count))").tag(DetailPane.actions)
+            Text("YAML").tag(DetailPane.yaml)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var paneContent: some View {
+        switch activePane {
+        case .conditions:
+            BooleanConditionsEditorView(
+                rootGroup: conditionTree,
+                store: store
+            ) { updatedTree in
+                Task {
+                    await store.updateProfileConditionTree(profile, tree: updatedTree)
+                }
+            }
+
+        case .actions:
+            ActionsListView(profile: profile, store: store)
+
+        case .yaml:
+            YAMLCodeEditorView(
+                title: profile.name,
+                fileURL: yamlFileURL,
+                canonicalYAML: store.profileYAML(for: profile),
+                validate: { text in
+                    do {
+                        _ = try ConfigCodeCodec.decodeProfile(text)
+                        return nil
+                    } catch {
+                        return error.localizedDescription
+                    }
+                },
+                onApply: { text in
+                    let saved = try await store.applyProfileYAML(text, for: profile)
+                    yamlFileURL = await store.profileFileURL(for: saved)
+                }
+            )
+        }
     }
 
     private var statusPill: some View {
-        HStack(spacing: 6) {
+        let dotColor: Color = isPinned ? .accentColor : (isActive ? .green : .secondary.opacity(0.4))
+        let label = isPinned ? "Pinned" : (isActive ? "Active" : "Inactive")
+
+        return HStack(spacing: 6) {
             Circle()
-                .fill(isActive ? Color.green : Color.secondary.opacity(0.4))
+                .fill(dotColor)
                 .frame(width: 8, height: 8)
-            Text(isActive ? "Active" : "Inactive")
-                .font(.caption)
+            Text(label)
+                .font(.caption.weight(.medium))
                 .foregroundStyle(isActive ? .primary : .secondary)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 9)
         .padding(.vertical, 3)
         .background(
-            RoundedRectangle(cornerRadius: 999, style: .continuous)
-                .fill(Color.secondary.opacity(0.12))
+            Capsule()
+                .fill(Color.secondary.opacity(0.11))
         )
+        .fixedSize()
     }
 
-    /// Current combined confidence vs the activation threshold, shown as a live bar.
-    private var confidenceBar: some View {
-        let current   = store.currentConfidence(for: profile.id)
-        let threshold = editThreshold
-        let fraction  = threshold > 0 ? min(current / threshold, 1.0) : 0
+    // MARK: - Persistence
 
-        let color: Color = isActive   ? .green
-                         : fraction >= 0.5 ? .orange
-                         : .secondary
-
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("Confidence")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text(String(format: "%.2f / %.2f", current, threshold))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(color)
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color.secondary.opacity(0.15))
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(color)
-                        .frame(width: max(2, geo.size.width * fraction))
-                }
-            }
-            .frame(height: 6)
-        }
-        .help("Current confidence toward this profile's activation threshold")
-    }
-
-    private func saveIfChanged() {
+    private func commitMetadataIfNeeded() {
         let trimmed = editName.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else {
+            editName = profile.name
+            return
+        }
+        if trimmed != profile.name
+            || editExclusive != profile.exclusive
+            || editTrust != profile.trustLevel {
+            commitMetadata()
+        }
+    }
+
+    private func commitMetadata() {
+        let trimmed = editName.trimmingCharacters(in: .whitespaces)
+        let validName = trimmed.isEmpty ? profile.name : trimmed
         Task {
             await store.updateProfile(
                 profile,
-                name: trimmed,
-                confidenceThreshold: editThreshold,
+                name: validName,
                 exclusive: editExclusive,
                 trustLevel: editTrust
             )
+            yamlFileURL = await store.profileFileURL(for: profile)
         }
     }
 }
 
-// MARK: - Trust badge
-
-/// Small pill-shaped badge summarising a profile's trust level.
 struct TrustBadge: View {
     let level: TrustLevel
 

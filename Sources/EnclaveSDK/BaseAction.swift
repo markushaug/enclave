@@ -54,12 +54,18 @@ open class BaseAction: NSObject, ActionPlugin {
     @discardableResult
     public func runProcess(
         executable: String,
-        arguments: [String] = []
+        arguments: [String] = [],
+        environment: [String: String]? = nil
     ) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executable)
             process.arguments = arguments
+            if let environment {
+                var merged = ProcessInfo.processInfo.environment
+                for (k, v) in environment { merged[k] = v }
+                process.environment = merged
+            }
 
             let stdoutPipe = Pipe()
             process.standardOutput = stdoutPipe

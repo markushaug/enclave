@@ -13,7 +13,7 @@ import EnclaveSDK
 /// Readings:
 ///   - `idleSeconds` (number): whole seconds since the last input event.
 ///   - `inactive`    (boolean): true when `idleSeconds > threshold`. The
-///                              threshold is a Trust Center setting so the
+///                              threshold is a Threat Monitor setting so the
 ///                              user can tune it without editing rules.
 ///
 /// Poll cadence: 5 seconds. That's coarse enough to be free of overhead and

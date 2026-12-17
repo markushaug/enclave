@@ -82,7 +82,7 @@ final class SocketServer {
 
         while true {
             // readMessage blocks; call from async context is acceptable for a
-            // low-throughput CLI tool (one request/response per cpctl invocation).
+            // low-throughput CLI tool (one request/response per enclavectl invocation).
             guard let raw = readMessage(fd: clientFd) else { break }
 
             let req: EnclaveRequest

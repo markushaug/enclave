@@ -3,8 +3,6 @@ import EnclaveSDK
 
 // MARK: - Sensor category grouping
 
-/// A group of sensor IDs that share a semantic meaning ("Network", "Displays", etc.)
-/// so the wizard doesn't confront the user with 18 checkboxes named by reverse-DNS.
 private struct SensorCategory: Identifiable, Hashable {
     let id: String
     let title: String
@@ -74,25 +72,14 @@ private let sensorCategories: [SensorCategory] = [
 
 // MARK: - Snapshot picker model
 
-/// One row in the wizard's picker. A candidate is either a raw sensor reading
-/// (`.reading(...)`) that becomes a `sensor.reading = value` rule, or a
-/// Place-based location choice (`.place(...)`) that becomes a
-/// `currentPlace equals <name>` rule against the LocationSensor.
-///
-/// Splitting Location out of the generic reading list keeps the UI honest:
-/// raw lat/long is a footgun (drift breaks equality) so we never expose it.
 private enum CandidateReading: Identifiable {
     case reading(sensorID: String, sensorDisplayName: String,
                  readingKey: String, readingLabel: String, value: ObservationValue)
     case place(kind: PlaceCandidateKind)
 
     enum PlaceCandidateKind: Equatable {
-        /// Match on an existing Place by name.
         case existing(Place)
-        /// Save the current lat/lon as a new Place with the given radius,
-        /// then match on it. `nameHint` is a suggested name (typed by the user).
-        case captureCurrent(latitude: Double, longitude: Double,
-                            defaultRadius: Double)
+        case captureCurrent(latitude: Double, longitude: Double, defaultRadius: Double)
     }
 
     var id: String {
@@ -106,7 +93,6 @@ private enum CandidateReading: Identifiable {
         }
     }
 
-    /// Group heading in the picker list.
     var groupName: String {
         switch self {
         case .reading(_, let display, _, _, _): return display
@@ -114,7 +100,6 @@ private enum CandidateReading: Identifiable {
         }
     }
 
-    /// The label shown as the row title.
     var rowLabel: String {
         switch self {
         case .reading(_, _, _, let label, _): return label
@@ -123,7 +108,6 @@ private enum CandidateReading: Identifiable {
         }
     }
 
-    /// Human-readable description of the value (subtitle in the picker).
     var rowValue: String {
         switch self {
         case .reading(_, _, _, _, let v):
@@ -138,13 +122,28 @@ private enum CandidateReading: Identifiable {
     }
 }
 
+// MARK: - Match mode
+
+private enum WizardMatchMode: String, CaseIterable, Identifiable {
+    case all
+    case any
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: return "All selected signals"
+        case .any: return "Any single signal"
+        }
+    }
+}
+
 // MARK: - Wizard
 
-/// Three-step wizard: pick categories → pick which readings to encode → name + trust.
+/// Three-step wizard: pick signal groups → confirm current values → name + trust.
 struct CreateProfileWizardView: View {
 
     @ObservedObject var store: EnclaveStore
-    /// Called after the profile + rules are created, with the new profile ID.
     let onCreated: (UUID) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -155,16 +154,13 @@ struct CreateProfileWizardView: View {
     // Step 2 state
     @State private var candidates: [CandidateReading] = []
     @State private var selectedReadingIDs: Set<String> = []
+    @State private var newPlaceName: String = ""
 
     // Step 3 state
     @State private var name = ""
     @State private var trustLevel: TrustLevel = .untrusted
-    @State private var confidenceThreshold: Double = 1.0
-
-    // Place-capture state (step 2). When the user picks
-    // `.place(.captureCurrent(...))`, this holds the name to give the new
-    // Place. Auto-seeded from the profile name if the user leaves it blank.
-    @State private var newPlaceName: String = ""
+    @State private var matchMode: WizardMatchMode = .all
+    @FocusState private var nameFocused: Bool
 
     @State private var step = 0
     @State private var saving = false
@@ -195,7 +191,7 @@ struct CreateProfileWizardView: View {
             Divider()
             footer
         }
-        .frame(width: 620, height: 520)
+        .frame(width: 600, height: 480)
     }
 
     // MARK: Header
@@ -217,9 +213,9 @@ struct CreateProfileWizardView: View {
 
     private var stepSubtitle: String {
         switch step {
-        case 0: return "Pick what makes this environment recognisable."
-        case 1: return "Confirm the current values Enclave will match on."
-        default: return "Name it and set its trust level."
+        case 0: return "Choose what identifies this environment."
+        case 1: return "Select the current signals Enclave should match."
+        default: return "Name this profile and choose its trust posture."
         }
     }
 
@@ -258,9 +254,9 @@ struct CreateProfileWizardView: View {
                     Image(systemName: "waveform.slash")
                         .font(.system(size: 32))
                         .foregroundStyle(.secondary)
-                    Text("No readings available from the selected sensors right now.")
+                    Text("No active signals in the selected categories.")
                         .foregroundStyle(.secondary)
-                    Text("Try selecting different categories, or wait a moment for sensors to warm up.")
+                    Text("Go back to include other categories, or wait a moment for sensors to finish warming up.")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
@@ -294,9 +290,7 @@ struct CreateProfileWizardView: View {
         HStack(alignment: .center, spacing: 10) {
             Toggle("", isOn: Binding(
                 get: { selectedReadingIDs.contains(c.id) },
-                set: { on in
-                    if on { selectedReadingIDs.insert(c.id) } else { selectedReadingIDs.remove(c.id) }
-                }
+                set: { _ in toggleSelection(c) }
             ))
             .toggleStyle(.checkbox)
             .labelsHidden()
@@ -310,11 +304,8 @@ struct CreateProfileWizardView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
 
-                // Only the "save current location" row exposes an inline name
-                // field, and only when it's the selected choice. Keeping it
-                // inline saves a wizard step.
                 if case .place(.captureCurrent) = c, selectedReadingIDs.contains(c.id) {
-                    TextField("Name this place (e.g. Home)", text: $newPlaceName)
+                    TextField("Place name (defaults to profile name)", text: $newPlaceName)
                         .textFieldStyle(.roundedBorder)
                         .padding(.top, 4)
                 }
@@ -327,9 +318,6 @@ struct CreateProfileWizardView: View {
         }
     }
 
-    /// Location-related selections are mutually exclusive — you can match on
-    /// exactly one Place, or capture the current location, but not both.
-    /// Non-location toggles behave normally.
     private func toggleSelection(_ c: CandidateReading) {
         if case .place = c {
             let placeIDs = candidates.compactMap { cand -> String? in
@@ -347,12 +335,6 @@ struct CreateProfileWizardView: View {
         }
     }
 
-    /// Refresh the candidate reading list based on which categories are checked
-    /// and which readings are currently interesting (skip empty strings, empty arrays).
-    ///
-    /// Location is special-cased: the raw lat/long/altitude/accuracy readings
-    /// are never surfaced (they can't be matched reliably with equality). Instead
-    /// we expose every user-defined Place plus a "save current location" option.
     private func rebuildCandidates() {
         let sensorIDs = Set(
             selectedCategoryIDs.flatMap { catID in
@@ -364,7 +346,6 @@ struct CreateProfileWizardView: View {
         for snapshot in store.snapshots where sensorIDs.contains(snapshot.sensorID) {
             guard snapshot.isActive else { continue }
 
-            // Location gets its own picker: Places + capture-current, not raw readings.
             if snapshot.sensorID == "com.mhds.enclave.sensors.location" {
                 for place in store.places {
                     out.append(.place(kind: .existing(place)))
@@ -389,13 +370,9 @@ struct CreateProfileWizardView: View {
             }
         }
         candidates = out
-
-        // Preselect sensible defaults so the user can just click Next.
         selectedReadingIDs = Set(out.filter { defaultSelected($0) }.map(\.id))
     }
 
-    /// Latest lat/lon from the LocationSensor snapshot, or nil.
-    /// Used to pre-fill the "save current location" candidate.
     private func currentLocationFix() -> (Double, Double)? {
         guard let snap = store.snapshot(for: "com.mhds.enclave.sensors.location") else { return nil }
         var lat: Double? = nil
@@ -420,32 +397,22 @@ struct CreateProfileWizardView: View {
         }
     }
 
-    /// Which candidates should be checked by default. Bias toward one signal
-    /// per sensor rather than every reading — otherwise a fresh profile has
-    /// 20 rules attached.
-    ///
-    /// Location pre-selection: prefer the currently-matched Place. If nothing
-    /// matches but we do have a fix, pre-select the "save current location"
-    /// option so a single click captures a new Place.
     private func defaultSelected(_ c: CandidateReading) -> Bool {
         switch c {
         case .reading(let sensorID, _, let key, _, _):
             switch sensorID {
-            case "com.mhds.enclave.sensors.wifi":         return key == "ssid"
-            case "com.mhds.enclave.sensors.audiooutput":  return key == "outputDevice"
-            case "com.mhds.enclave.sensors.monitor":      return key == "displays"
+            case "com.mhds.enclave.sensors.wifi":        return key == "ssid"
+            case "com.mhds.enclave.sensors.audiooutput": return key == "outputDevice"
+            case "com.mhds.enclave.sensors.monitor":     return key == "displays"
             default: return false
             }
         case .place(.existing(let p)):
             return p.name == currentlyMatchedPlaceName()
         case .place(.captureCurrent):
-            // Only pre-select capture if no existing Place is currently matched.
             return currentlyMatchedPlaceName() == nil
         }
     }
 
-    /// The `currentPlace` value from the LocationSensor's latest snapshot,
-    /// or nil when no place matches (empty string counts as nil).
     private func currentlyMatchedPlaceName() -> String? {
         guard let snap = store.snapshot(for: "com.mhds.enclave.sensors.location") else { return nil }
         for r in snap.readings where r.key == "currentPlace" {
@@ -456,16 +423,17 @@ struct CreateProfileWizardView: View {
         return nil
     }
 
-    // MARK: Step 3 — name + trust
+    // MARK: Step 3 — Name + Trust (+ Match Mode when 2+ signals)
 
     private var stepConfirm: some View {
         Form {
-            Section("Name") {
-                TextField("e.g. Home, Office, Coffee Shop", text: $name)
+            Section("Profile Name") {
+                TextField("e.g. Home, Office, Café", text: $name)
                     .textFieldStyle(.roundedBorder)
+                    .focused($nameFocused)
             }
 
-            Section("Trust Level") {
+            Section("Trust Posture") {
                 Picker("Trust", selection: $trustLevel) {
                     ForEach(TrustLevel.allCases, id: \.self) { level in
                         Label(level.displayName, systemImage: level.symbolName).tag(level)
@@ -478,30 +446,33 @@ struct CreateProfileWizardView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Activation Threshold") {
-                HStack {
-                    Slider(value: $confidenceThreshold, in: 0.1...5.0, step: 0.1)
-                    Text(String(format: "%.1f", confidenceThreshold))
-                        .monospacedDigit()
-                        .frame(width: 34, alignment: .trailing)
-                }
-                Text("Sum of matching rule weights required to activate this profile. Lower means easier to trigger.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            if selectedReadingIDs.count > 1 {
+                Section("When to Activate") {
+                    Picker("Require", selection: $matchMode) {
+                        ForEach(WizardMatchMode.allCases) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
 
-            Section("Summary") {
-                LabeledContent("Rules to create", value: "\(selectedReadingIDs.count)")
-                LabeledContent("Trust", value: trustLevel.displayName)
+                    Text(matchMode == .all
+                         ? "Activates only when all \(selectedReadingIDs.count) selected signals match together."
+                         : "Activates as soon as any one of the \(selectedReadingIDs.count) selected signals matches.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
+        .onAppear { nameFocused = true }
     }
 
     private var trustLevelHelp: String {
         switch trustLevel {
-        case .trusted:   return "Sensitive actions (like unlocking a password vault) will be allowed to run when this profile is active. Only mark a profile Trusted for environments you fully control."
-        case .untrusted: return "Sensitive actions will be blocked. This is the safe default — leave it here unless you know you need Trusted."
+        case .trusted:
+            return "Allows trust-gated actions to run while active. Reserve Trusted for environments you control."
+        case .untrusted:
+            return "Safe default — blocks trust-gated actions while still running normal automation."
         }
     }
 
@@ -542,26 +513,26 @@ struct CreateProfileWizardView: View {
         let trimmedProfileName = name.trimmingCharacters(in: .whitespaces)
         guard !trimmedProfileName.isEmpty else { return }
         let picked = candidates.filter { selectedReadingIDs.contains($0.id) }
+        let combinator: LogicalCombinator = (matchMode == .all) ? .all : .any
         saving = true
 
         Task {
+            var nodes: [ConditionNode] = []
+            for candidate in picked {
+                if let cond = await buildCondition(for: candidate, fallbackName: trimmedProfileName) {
+                    nodes.append(.leaf(cond))
+                }
+            }
+            let tree = ConditionGroup(combinator: combinator, children: nodes)
+
             guard let profile = await store.createProfile(
                 name: trimmedProfileName,
-                confidenceThreshold: confidenceThreshold,
                 exclusive: false,
-                trustLevel: trustLevel
+                trustLevel: trustLevel,
+                conditionTree: tree
             ) else {
                 saving = false
                 return
-            }
-
-            // Divide weight evenly so any single rule matching contributes meaningfully
-            // but the profile still requires most of them to activate.
-            let ruleWeight = pickedWeight(count: picked.count, threshold: confidenceThreshold)
-
-            for candidate in picked {
-                await emitRule(for: candidate, profile: profile, weight: ruleWeight,
-                                fallbackName: trimmedProfileName)
             }
 
             saving = false
@@ -570,63 +541,46 @@ struct CreateProfileWizardView: View {
         }
     }
 
-    /// Translate a single picker choice into one Place creation + one Rule.
-    /// Location choices go via `currentPlace`; everything else is a normal
-    /// `sensor.reading = value` rule.
-    private func emitRule(for c: CandidateReading, profile: Profile, weight: Double,
-                          fallbackName: String) async {
+    private func buildCondition(
+        for c: CandidateReading,
+        fallbackName: String
+    ) async -> RuleCondition? {
         switch c {
-        case .reading(let sensorID, let display, let key, let label, let value):
-            await store.createRule(
-                name: "\(display): \(label)",
-                profileID: profile.id,
+        case .reading(let sensorID, _, let key, _, let value):
+            return RuleCondition(
                 sensorID: sensorID,
                 readingKey: key,
                 operatorID: defaultOperator(for: value),
-                comparand: value,
-                weight: weight
+                comparand: value
             )
 
         case .place(.existing(let place)):
-            await store.createRule(
-                name: "Location: \(place.name)",
-                profileID: profile.id,
+            return RuleCondition(
                 sensorID: "com.mhds.enclave.sensors.location",
                 readingKey: "currentPlace",
                 operatorID: "equals",
-                comparand: .string(place.name),
-                weight: weight
+                comparand: .string(place.name)
             )
 
         case .place(.captureCurrent(let lat, let lon, let radius)):
-            // Use the typed name if the user filled it in; otherwise fall back
-            // to the profile name so we always end up with a labeled Place.
             let placeName = newPlaceName.trimmingCharacters(in: .whitespaces).isEmpty
                 ? fallbackName
                 : newPlaceName.trimmingCharacters(in: .whitespaces)
-            await store.createPlace(name: placeName, latitude: lat, longitude: lon,
-                                     radiusMetres: radius)
-            await store.createRule(
-                name: "Location: \(placeName)",
-                profileID: profile.id,
+            await store.createPlace(
+                name: placeName,
+                latitude: lat,
+                longitude: lon,
+                radiusMetres: radius
+            )
+            return RuleCondition(
                 sensorID: "com.mhds.enclave.sensors.location",
                 readingKey: "currentPlace",
                 operatorID: "equals",
-                comparand: .string(placeName),
-                weight: weight
+                comparand: .string(placeName)
             )
         }
     }
 
-    /// Choose per-rule weight so that ~half the rules matching brings the profile
-    /// close to the threshold. Simple heuristic — the user can tune it later.
-    private func pickedWeight(count: Int, threshold: Double) -> Double {
-        guard count > 0 else { return 1.0 }
-        let raw = threshold / Double(max(count, 1))
-        return min(max(raw, 0.1), 1.0)
-    }
-
-    /// Pick the most user-obvious operator based on the reading's type.
     private func defaultOperator(for value: ObservationValue) -> String {
         switch value {
         case .strings: return "contains"

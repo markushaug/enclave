@@ -20,7 +20,7 @@ public final class MountVolumeAction: BaseAction {
             throw MountVolumeActionError.invalidServerURL(string: serverURL)
         }
         await MainActor.run {
-            NSWorkspace.shared.open(url)
+            _ = NSWorkspace.shared.open(url)
         }
     }
 

@@ -42,7 +42,7 @@ public final class ShortcutAction: BaseAction {
             ActionConfigDescriptor(
                 key: ShortcutAction.keyShortcutID,
                 label: "Shortcut",
-                description: "The UUID of the macOS shortcut to run (use `cpctl shortcuts list` to find UUIDs).",
+                description: "The UUID of the macOS shortcut to run (picked automatically in Enclave, or via `enclavectl shortcuts list`).",
                 required: true
             ),
             ActionConfigDescriptor(

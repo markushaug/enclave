@@ -1,28 +1,24 @@
 import Foundation
 
-/// A named state the system can be in. Multiple profiles can be active simultaneously
-/// unless `exclusive` is set, in which case activating this profile deactivates siblings.
+/// A named environment state the system can be in.
 ///
-/// Every profile carries a user-declared `trustLevel` (Trusted or Untrusted).
-/// New profiles default to `.untrusted` — Enclave's stance is that environments
-/// are untrusted until proven trusted. Actions can require a minimum trust level
-/// to run — this is how sensitive automation gates on "known-safe environments"
-/// without pretending to be a security product.
+/// Each profile carries a user-declared `trustLevel` (`Trusted` or `Untrusted`,
+/// defaulting to `.untrusted`) and a boolean `conditionTree` (`ALL` / `ANY` / `NONE`
+/// with optional nested groups).
 public struct Profile: Identifiable, Sendable, Equatable {
     public let id: UUID
     public var name: String
     public var parentID: UUID?
     public var exclusive: Bool
-    /// Minimum summed rule-weight needed to activate this profile.
-    /// Default 1.0 means a single rule with weight 1.0 activates it.
+    /// Legacy confidence threshold (retained for backward compatibility; boolean `conditionTree` supersedes it).
     public var confidenceThreshold: Double
     /// The environment's declared trust classification. Default `.untrusted`.
     public var trustLevel: TrustLevel
+    /// Boolean condition tree (`ALL` / `ANY` / `NONE`). When non-nil, evaluated with exact boolean logic.
+    public var conditionTree: ConditionGroup?
     public let createdAt: Date
     public var updatedAt: Date
-    /// When this profile most recently became active. Nil until first activation.
     public var lastActivatedAt: Date?
-    /// When this profile most recently became inactive. Nil until first deactivation.
     public var lastDeactivatedAt: Date?
 
     public init(
@@ -32,29 +28,29 @@ public struct Profile: Identifiable, Sendable, Equatable {
         exclusive: Bool = false,
         confidenceThreshold: Double = 1.0,
         trustLevel: TrustLevel = .untrusted,
+        conditionTree: ConditionGroup? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
         lastActivatedAt: Date? = nil,
         lastDeactivatedAt: Date? = nil
     ) {
-        self.id = id
-        self.name = name
-        self.parentID = parentID
-        self.exclusive = exclusive
+        self.id                  = id
+        self.name                = name
+        self.parentID            = parentID
+        self.exclusive           = exclusive
         self.confidenceThreshold = confidenceThreshold
-        self.trustLevel = trustLevel
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
-        self.lastActivatedAt = lastActivatedAt
-        self.lastDeactivatedAt = lastDeactivatedAt
+        self.trustLevel          = trustLevel
+        self.conditionTree       = conditionTree
+        self.createdAt           = createdAt
+        self.updatedAt           = updatedAt
+        self.lastActivatedAt     = lastActivatedAt
+        self.lastDeactivatedAt   = lastDeactivatedAt
     }
 }
 
-// Custom Codable so newer fields default sanely when absent (e.g. older client/server).
-// Legacy "unknown" trust values from earlier schemas collapse to `.untrusted`.
 extension Profile: Codable {
     enum CodingKeys: String, CodingKey {
-        case id, name, parentID, exclusive, confidenceThreshold, trustLevel
+        case id, name, parentID, exclusive, confidenceThreshold, trustLevel, conditionTree
         case createdAt, updatedAt, lastActivatedAt, lastDeactivatedAt
     }
 
@@ -65,12 +61,12 @@ extension Profile: Codable {
         parentID            = try c.decodeIfPresent(UUID.self,   forKey: .parentID)
         exclusive           = try c.decode(Bool.self,   forKey: .exclusive)
         confidenceThreshold = try c.decodeIfPresent(Double.self, forKey: .confidenceThreshold) ?? 1.0
-        // Read as raw string so we can normalise legacy "unknown" -> .untrusted.
         if let raw = try c.decodeIfPresent(String.self, forKey: .trustLevel) {
             trustLevel = TrustLevel.parseLegacy(raw)
         } else {
             trustLevel = .untrusted
         }
+        conditionTree       = try c.decodeIfPresent(ConditionGroup.self, forKey: .conditionTree)
         createdAt           = try c.decode(Date.self,   forKey: .createdAt)
         updatedAt           = try c.decode(Date.self,   forKey: .updatedAt)
         lastActivatedAt     = try c.decodeIfPresent(Date.self,   forKey: .lastActivatedAt)
@@ -80,49 +76,52 @@ extension Profile: Codable {
 
 // MARK: - Wire types
 
-/// Payload for creating a new profile.
 public struct ProfileCreateRequest: Codable, Sendable {
     public var name: String
     public var parentID: UUID?
     public var exclusive: Bool
     public var confidenceThreshold: Double
     public var trustLevel: TrustLevel
+    public var conditionTree: ConditionGroup?
 
     public init(
         name: String,
         parentID: UUID? = nil,
         exclusive: Bool = false,
         confidenceThreshold: Double = 1.0,
-        trustLevel: TrustLevel = .untrusted
+        trustLevel: TrustLevel = .untrusted,
+        conditionTree: ConditionGroup? = nil
     ) {
-        self.name = name
-        self.parentID = parentID
-        self.exclusive = exclusive
+        self.name                = name
+        self.parentID            = parentID
+        self.exclusive           = exclusive
         self.confidenceThreshold = confidenceThreshold
-        self.trustLevel = trustLevel
+        self.trustLevel          = trustLevel
+        self.conditionTree       = conditionTree
     }
 }
 
-/// Payload for updating an existing profile. All fields are replaced (PUT semantics).
-/// The backend preserves `id` and `createdAt`; it sets a new `updatedAt`.
 public struct ProfileUpdateRequest: Codable, Sendable {
     public var name: String
     public var parentID: UUID?
     public var exclusive: Bool
     public var confidenceThreshold: Double
     public var trustLevel: TrustLevel
+    public var conditionTree: ConditionGroup?
 
     public init(
         name: String,
         parentID: UUID? = nil,
         exclusive: Bool = false,
         confidenceThreshold: Double = 1.0,
-        trustLevel: TrustLevel = .untrusted
+        trustLevel: TrustLevel = .untrusted,
+        conditionTree: ConditionGroup? = nil
     ) {
-        self.name = name
-        self.parentID = parentID
-        self.exclusive = exclusive
+        self.name                = name
+        self.parentID            = parentID
+        self.exclusive           = exclusive
         self.confidenceThreshold = confidenceThreshold
-        self.trustLevel = trustLevel
+        self.trustLevel          = trustLevel
+        self.conditionTree       = conditionTree
     }
 }

@@ -18,7 +18,7 @@ public final class OpenAndHideAction: BaseAction {
         }
         let url = URL(fileURLWithPath: path)
         await MainActor.run {
-            NSWorkspace.shared.open(url)
+            _ = NSWorkspace.shared.open(url)
         }
         try await Task.sleep(nanoseconds: 500_000_000)
         await MainActor.run {

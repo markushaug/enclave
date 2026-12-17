@@ -2,10 +2,7 @@ import Foundation
 import Combine
 import EnclaveSDK
 
-/// Observable data model that bridges the actor-based backend to SwiftUI.
-///
-/// All mutations happen on the MainActor; async backend calls are dispatched
-/// from there and results are written back on the main thread.
+/// Observable data model that bridges the actor-based backend + YAML ConfigSyncManager to SwiftUI.
 @MainActor
 final class EnclaveStore: ObservableObject {
 
@@ -20,18 +17,16 @@ final class EnclaveStore: ObservableObject {
     @Published var operators: [OperatorDescriptor] = []
     @Published var activeProfiles: [ActiveProfile] = []
     @Published var effectiveTrust: TrustLevel = .untrusted
+    @Published var customNotificationRules: [NotificationRule] = AlertSettings.shared.customRules
+    @Published var recentAlerts: [RecentAlertEvent] = []
     @Published var errorMessage: String?
 
-    /// Most recent per-rule match state from the last rule engine evaluation.
-    /// Keyed by rule UUID. Only contains entries for enabled rules.
+    /// Live per-condition and per-group boolean match state from the last evaluation.
     @Published var ruleMatches: [UUID: Bool] = [:]
 
-    /// Current confidence score for every profile, including those below their threshold.
-    /// Profiles with no matching rules have a score of 0.0.
+    /// Per-profile progress score (`1.0` when active, partial fraction when unmatched).
     @Published var profileConfidences: [UUID: Double] = [:]
 
-    /// IDs of sensors that are DynamicKeySensor — their reading keys come from
-    /// rules rather than from the snapshot, so the UI must let the user type a key.
     @Published var dynamicSensorIDs: Set<String> = []
 
     // MARK: - Internal
@@ -39,20 +34,13 @@ final class EnclaveStore: ObservableObject {
     let backend: Backend
     private var snapshotRefreshTask: Task<Void, Never>?
 
-    // MARK: - Init
-
     init(backend: Backend) {
         self.backend = backend
     }
 
     // MARK: - Setup
 
-    /// Wire callbacks and load initial data. Call once after the backend has started.
     func setup() async {
-        // Register for active-profile change notifications.
-        // This replaces any previous setOnChange handler (e.g. the one used
-        // by AppDelegate to rebuild the menu — AppDelegate now observes
-        // store.$activeProfiles via Combine instead).
         await backend.profileActivationManager.setOnChange { [weak self] active in
             Task { @MainActor [weak self] in
                 self?.activeProfiles = active
@@ -60,21 +48,28 @@ final class EnclaveStore: ObservableObject {
             }
         }
 
-        // Observe trust transitions so a posture-only change (e.g. lid closes)
-        // is reflected in @Published state and therefore in the menu bar icon
-        // + Trust Center "Firing now" badges.
         EffectiveTrust.shared.addObserver { [weak self] _, to in
             Task { @MainActor [weak self] in
                 self?.effectiveTrust = to
             }
         }
 
-        // Register for rule-engine evaluation results so the UI can show live
-        // per-rule match state and per-profile confidence scores in real time.
         await backend.ruleEngine.setOnEvaluated { [weak self] matches, confidences in
             Task { @MainActor [weak self] in
                 self?.ruleMatches = matches
                 self?.profileConfidences = confidences
+            }
+        }
+
+        Notifier.addEventsObserver { [weak self] events in
+            Task { @MainActor [weak self] in
+                self?.recentAlerts = events
+            }
+        }
+
+        backend.onExternalConfigReloaded = { [weak self] in
+            Task { @MainActor [weak self] in
+                await self?.refresh()
             }
         }
 
@@ -84,7 +79,6 @@ final class EnclaveStore: ObservableObject {
 
     // MARK: - Data refresh
 
-    /// Reload all data from the backend.
     func refresh() async {
         do { profiles = try await backend.profileStore.list() }
         catch { errorMessage = error.localizedDescription }
@@ -95,8 +89,8 @@ final class EnclaveStore: ObservableObject {
         do { places = try await backend.placeStore.list() }
         catch { errorMessage = error.localizedDescription }
 
+        customNotificationRules = AlertSettings.shared.customRules
         effectiveTrust = EffectiveTrust.shared.trust
-
         actionTypes = await backend.actionRegistry.list()
 
         let evals = await backend.evaluatorRegistry.list()
@@ -126,7 +120,6 @@ final class EnclaveStore: ObservableObject {
         }
     }
 
-    /// Poll sensor snapshots every 2 s so the Sensors tab stays live.
     private func startSnapshotRefresh() {
         snapshotRefreshTask?.cancel()
         snapshotRefreshTask = Task { [weak self] in
@@ -138,22 +131,27 @@ final class EnclaveStore: ObservableObject {
         }
     }
 
-    // MARK: - Profile CRUD
+    // MARK: - Profile & Boolean Condition Tree CRUD
 
     func createProfile(
         name: String,
         confidenceThreshold: Double = 1.0,
         exclusive: Bool = false,
-        trustLevel: TrustLevel = .untrusted
+        trustLevel: TrustLevel = .untrusted,
+        conditionTree: ConditionGroup? = nil
     ) async -> Profile? {
         do {
             let p = try await backend.profileStore.create(
-                name: name, parentID: nil,
+                name: name,
+                parentID: nil,
                 exclusive: exclusive,
                 confidenceThreshold: confidenceThreshold,
-                trustLevel: trustLevel
+                trustLevel: trustLevel,
+                conditionTree: conditionTree ?? ConditionGroup(combinator: .all, children: [])
             )
             profiles.append(p)
+            await backend.configSync.writeProfile(p)
+            await backend.refreshDynamicSensorKeys()
             return p
         } catch {
             errorMessage = error.localizedDescription
@@ -164,30 +162,51 @@ final class EnclaveStore: ObservableObject {
     func updateProfile(
         _ profile: Profile,
         name: String,
-        confidenceThreshold: Double,
+        confidenceThreshold: Double = 1.0,
         exclusive: Bool,
-        trustLevel: TrustLevel
+        trustLevel: TrustLevel,
+        conditionTree: ConditionGroup? = nil
     ) async {
         do {
             let updated = try await backend.profileStore.update(
-                id: profile.id, name: name, parentID: profile.parentID,
-                exclusive: exclusive, confidenceThreshold: confidenceThreshold,
-                trustLevel: trustLevel
+                id: profile.id,
+                name: name,
+                parentID: profile.parentID,
+                exclusive: exclusive,
+                confidenceThreshold: confidenceThreshold,
+                trustLevel: trustLevel,
+                conditionTree: conditionTree ?? profile.conditionTree
             )
             if let idx = profiles.firstIndex(where: { $0.id == profile.id }) {
                 profiles[idx] = updated
             }
+            await backend.configSync.writeProfile(updated)
+            await backend.refreshDynamicSensorKeys()
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
+    func updateProfileConditionTree(_ profile: Profile, tree: ConditionGroup) async {
+        await updateProfile(
+            profile,
+            name: profile.name,
+            confidenceThreshold: profile.confidenceThreshold,
+            exclusive: profile.exclusive,
+            trustLevel: profile.trustLevel,
+            conditionTree: tree
+        )
+    }
+
     func deleteProfile(_ profile: Profile) async {
         do {
             try await backend.profileStore.delete(profile.id)
+            await backend.configSync.removeProfileFile(id: profile.id, name: profile.name)
+            await backend.profileActivationManager.setPinned(profile.id, pinned: false)
             profiles.removeAll { $0.id == profile.id }
             rules.removeAll { $0.profileID == profile.id }
             profileActions.removeAll { $0.profileID == profile.id }
+            await backend.refreshDynamicSensorKeys()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -196,32 +215,17 @@ final class EnclaveStore: ObservableObject {
     func duplicateProfile(_ profile: Profile) async {
         do {
             let newName = "\(profile.name) (Copy)"
+            let copiedTree = reseedIDs(in: conditionTree(for: profile))
             let newProfile = try await backend.profileStore.create(
                 name: newName,
                 parentID: profile.parentID,
                 exclusive: profile.exclusive,
                 confidenceThreshold: profile.confidenceThreshold,
-                trustLevel: profile.trustLevel
+                trustLevel: profile.trustLevel,
+                conditionTree: copiedTree
             )
             profiles.append(newProfile)
 
-            // Duplicate rules
-            let existingRules = rules(for: profile.id)
-            for r in existingRules {
-                _ = try await backend.ruleStore.create(
-                    name: r.name,
-                    profileID: newProfile.id,
-                    sensorID: r.sensorID,
-                    readingKey: r.readingKey,
-                    operatorID: r.operatorID,
-                    comparand: r.comparand,
-                    evaluatorID: r.evaluatorID,
-                    weight: r.weight,
-                    negate: r.negate
-                )
-            }
-
-            // Duplicate actions
             let existingActions = actions(for: profile.id)
             for a in existingActions {
                 _ = try await backend.profileActionStore.create(
@@ -233,88 +237,139 @@ final class EnclaveStore: ObservableObject {
                 )
             }
 
-            // Reload all data to ensure local state reflects everything
+            await backend.configSync.writeProfile(newProfile)
+            await refresh()
+            await backend.refreshDynamicSensorKeys()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func reseedIDs(in group: ConditionGroup) -> ConditionGroup {
+        ConditionGroup(
+            id: UUID(),
+            combinator: group.combinator,
+            children: group.children.map { child in
+                switch child {
+                case .leaf(var c):
+                    c.id = UUID()
+                    return .leaf(c)
+                case .group(let sub):
+                    return .group(reseedIDs(in: sub))
+                }
+            }
+        )
+    }
+
+    func togglePin(_ profile: Profile) async {
+        await backend.profileActivationManager.togglePin(profile.id)
+    }
+
+    func setPinned(_ profile: Profile, pinned: Bool) async {
+        await backend.profileActivationManager.setPinned(profile.id, pinned: pinned)
+    }
+
+    // MARK: - YAML Configuration-as-Code Helpers
+
+    func conditionTree(for profile: Profile) -> ConditionGroup {
+        if let tree = profile.conditionTree {
+            return tree
+        }
+        return ConditionGroup.fromLegacyRules(rules(for: profile.id))
+    }
+
+    func profileYAML(for profile: Profile) -> String {
+        ConfigCodeCodec.encodeProfile(
+            profile,
+            actions: actions(for: profile.id),
+            fallbackRules: rules(for: profile.id)
+        )
+    }
+
+    func profileFileURL(for profile: Profile) async -> URL {
+        await backend.configSync.fileURL(for: profile)
+    }
+
+    func applyProfileYAML(_ yamlText: String, for profile: Profile) async throws -> Profile {
+        let saved = try await backend.configSync.applyProfileYAML(yamlText, targetProfileID: profile.id)
+        await refresh()
+        await backend.refreshDynamicSensorKeys()
+        return saved
+    }
+
+    func notificationsYAML() -> String {
+        ConfigCodeCodec.encodeNotifications(AlertSettings.shared.toYAMLDocument())
+    }
+
+    var notificationsFileURL: URL {
+        backend.configSync.notificationsFileURL
+    }
+
+    var configDirectoryURL: URL {
+        backend.configSync.rootDirectoryURL
+    }
+
+    func applyNotificationsYAML(_ yamlText: String) async throws {
+        try await backend.configSync.applyNotificationsYAML(yamlText)
+        await refresh()
+        await backend.refreshDynamicSensorKeys()
+    }
+
+    func syncNotificationsToYAML() {
+        customNotificationRules = AlertSettings.shared.customRules
+        Task {
+            await backend.configSync.writeNotifications()
+            await backend.refreshDynamicSensorKeys()
+        }
+    }
+
+    func reloadConfigFromDisk() async {
+        do {
+            try await backend.configSync.reloadAllFromDisk()
             await refresh()
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    // MARK: - Rule CRUD
-
-    func createRule(
-        name: String,
-        profileID: UUID,
-        sensorID: String,
-        readingKey: String,
-        operatorID: String,
-        comparand: ObservationValue,
-        weight: Double = 1.0,
-        negate: Bool = false
-    ) async {
-        do {
-            let r = try await backend.ruleStore.create(
-                name: name, profileID: profileID, sensorID: sensorID,
-                readingKey: readingKey, operatorID: operatorID, comparand: comparand,
-                weight: weight, negate: negate
-            )
-            rules.append(r)
-            await backend.refreshDynamicSensorKeys()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+    func exportConfigToDisk() async {
+        await backend.configSync.exportAll()
     }
 
-    func updateRule(
-        _ rule: Rule,
-        name: String,
-        sensorID: String,
-        readingKey: String,
-        operatorID: String,
-        comparand: ObservationValue,
-        weight: Double,
-        negate: Bool,
-        enabled: Bool
-    ) async {
-        do {
-            let updated = try await backend.ruleStore.update(
-                id: rule.id, name: name, sensorID: sensorID,
-                readingKey: readingKey, operatorID: operatorID, comparand: comparand,
-                evaluatorID: rule.evaluatorID, weight: weight, negate: negate, enabled: enabled
-            )
-            if let idx = rules.firstIndex(where: { $0.id == rule.id }) {
-                rules[idx] = updated
-            }
-            await backend.refreshDynamicSensorKeys()
-        } catch {
-            errorMessage = error.localizedDescription
+    // MARK: - Custom Notification Rules CRUD
+
+    func saveCustomNotificationRule(_ rule: NotificationRule) {
+        var current = AlertSettings.shared.customRules
+        if let idx = current.firstIndex(where: { $0.id == rule.id }) {
+            current[idx] = rule
+        } else {
+            current.append(rule)
         }
+        AlertSettings.shared.customRules = current
+        syncNotificationsToYAML()
     }
 
-    func deleteRule(_ rule: Rule) async {
-        do {
-            try await backend.ruleStore.delete(rule.id)
-            rules.removeAll { $0.id == rule.id }
-            await backend.refreshDynamicSensorKeys()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+    func deleteCustomNotificationRule(_ rule: NotificationRule) {
+        var current = AlertSettings.shared.customRules
+        current.removeAll { $0.id == rule.id }
+        AlertSettings.shared.customRules = current
+        syncNotificationsToYAML()
     }
 
-    func setRuleEnabled(_ rule: Rule, enabled: Bool) async {
-        do {
-            let updated = try await backend.ruleStore.update(
-                id: rule.id, name: rule.name, sensorID: rule.sensorID,
-                readingKey: rule.readingKey, operatorID: rule.operatorID,
-                comparand: rule.comparand, evaluatorID: rule.evaluatorID,
-                weight: rule.weight, negate: rule.negate, enabled: enabled
-            )
-            if let idx = rules.firstIndex(where: { $0.id == rule.id }) {
-                rules[idx] = updated
-            }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+    func setCustomNotificationRuleEnabled(_ rule: NotificationRule, enabled: Bool) {
+        var copy = rule
+        copy.enabled = enabled
+        saveCustomNotificationRule(copy)
+    }
+
+    func sendTestAlert(title: String, body: String, source: String = "Test") {
+        let renderedTitle = NotificationTemplateEngine.render(title, snapshots: snapshots, trust: effectiveTrust)
+        let renderedBody  = NotificationTemplateEngine.render(body, snapshots: snapshots, trust: effectiveTrust)
+        Notifier.send(title: renderedTitle, body: renderedBody, source: source)
+    }
+
+    func clearRecentAlerts() {
+        Notifier.clearRecentEvents()
     }
 
     // MARK: - ProfileAction CRUD
@@ -332,6 +387,9 @@ final class EnclaveStore: ObservableObject {
                 trigger: trigger, config: config, minTrustLevel: minTrustLevel
             )
             profileActions.append(a)
+            if let p = profiles.first(where: { $0.id == profileID }) {
+                await backend.configSync.writeProfile(p)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -341,6 +399,9 @@ final class EnclaveStore: ObservableObject {
         do {
             try await backend.profileActionStore.delete(action.id)
             profileActions.removeAll { $0.id == action.id }
+            if let p = profiles.first(where: { $0.id == action.profileID }) {
+                await backend.configSync.writeProfile(p)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -356,6 +417,9 @@ final class EnclaveStore: ObservableObject {
             if let idx = profileActions.firstIndex(where: { $0.id == action.id }) {
                 profileActions[idx] = updated
             }
+            if let p = profiles.first(where: { $0.id == action.profileID }) {
+                await backend.configSync.writeProfile(p)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -363,19 +427,38 @@ final class EnclaveStore: ObservableObject {
 
     func updateProfileAction(
         _ action: ProfileAction,
+        actionPluginID: String? = nil,
         trigger: ActionTrigger,
         config: [String: String],
         minTrustLevel: TrustLevel
     ) async {
         do {
             let updated = try await backend.profileActionStore.update(
-                id: action.id, actionPluginID: action.actionPluginID,
+                id: action.id, actionPluginID: actionPluginID ?? action.actionPluginID,
                 trigger: trigger, config: config, minTrustLevel: minTrustLevel,
                 enabled: action.enabled
             )
             if let idx = profileActions.firstIndex(where: { $0.id == action.id }) {
                 profileActions[idx] = updated
             }
+            if let p = profiles.first(where: { $0.id == action.profileID }) {
+                await backend.configSync.writeProfile(p)
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func runProfileAction(_ action: ProfileAction) async {
+        guard let profile = profiles.first(where: { $0.id == action.profileID }) else { return }
+        guard let plugin = await backend.actionRegistry.plugin(for: action.actionPluginID) else {
+            errorMessage = "Action plugin '\(action.actionPluginID)' is not available."
+            return
+        }
+        do {
+            try await plugin.execute(trigger: action.trigger, profile: profile, config: action.config)
+            try? await backend.profileActionStore.recordTriggered(action.id)
+            await refreshProfileActions()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -390,6 +473,8 @@ final class EnclaveStore: ObservableObject {
             )
             places.append(p)
             places.sort { $0.name < $1.name }
+            await backend.configSync.writePlaces()
+            await backend.sensorCoordinator.refreshAllSensors()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -404,6 +489,8 @@ final class EnclaveStore: ObservableObject {
                 places[idx] = updated
                 places.sort { $0.name < $1.name }
             }
+            await backend.configSync.writePlaces()
+            await backend.sensorCoordinator.refreshAllSensors()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -413,6 +500,8 @@ final class EnclaveStore: ObservableObject {
         do {
             try await backend.placeStore.delete(p.id)
             places.removeAll { $0.id == p.id }
+            await backend.configSync.writePlaces()
+            await backend.sensorCoordinator.refreshAllSensors()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -432,12 +521,14 @@ final class EnclaveStore: ObservableObject {
         activeProfiles.contains { $0.profile.id == profileID }
     }
 
+    func isPinned(_ profileID: UUID) -> Bool {
+        activeProfiles.first { $0.profile.id == profileID }?.isPinned ?? false
+    }
+
     func confidence(for profileID: UUID) -> Double? {
         activeProfiles.first { $0.profile.id == profileID }?.confidence
     }
 
-    /// Current combined confidence for a profile, even if it is below its activation
-    /// threshold. Returns 0.0 before the first rule evaluation or when no rules match.
     func currentConfidence(for profileID: UUID) -> Double {
         profileConfidences[profileID] ?? 0.0
     }
@@ -450,7 +541,13 @@ final class EnclaveStore: ObservableObject {
         snapshots.first { $0.sensorID == sensorID }
     }
 
-    /// The `type` string for an ObservationValue ("string", "boolean", "number", "strings").
+    /// Current live reading value for `(sensorID, readingKey)`.
+    func liveReadingValue(sensorID: String, readingKey: String) -> ObservationValue? {
+        guard let snap = snapshot(for: sensorID) else { return nil }
+        return snap.readings.first(where: { $0.key == readingKey })?.value
+            ?? snap.readings.first(where: { $0.key.caseInsensitiveCompare(readingKey) == .orderedSame })?.value
+    }
+
     func valueType(_ value: ObservationValue) -> String {
         switch value {
         case .string:  return "string"
@@ -460,7 +557,6 @@ final class EnclaveStore: ObservableObject {
         }
     }
 
-    /// Operators that accept a given value type.
     func operators(for valueType: String) -> [OperatorDescriptor] {
         operators.filter { $0.applicableTypes.contains(valueType) }
     }

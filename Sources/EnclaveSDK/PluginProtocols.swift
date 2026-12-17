@@ -91,6 +91,6 @@ public protocol ActionPlugin: EnclavePlugin {
     /// `config` is the per-instance key/value configuration stored with this action.
     func execute(trigger: ActionTrigger, profile: Profile, config: [String: String]) async throws
 
-    /// Describes the config keys this action accepts, for UI / cpctl display.
+    /// Describes the config keys this action accepts, for UI / enclavectl display.
     func configurationDescriptors() -> [ActionConfigDescriptor]
 }

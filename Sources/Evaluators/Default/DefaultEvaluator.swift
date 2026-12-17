@@ -23,13 +23,17 @@ public final class DefaultEvaluator: NSObject, EvaluatorPlugin {
     ) -> Bool {
         switch operatorID {
         case "equals":              return equals(reading, comparand)
-        case "notEquals":           return !equals(reading, comparand)
+        case "notEquals":
+            guard reading != nil else { return false }
+            return !equals(reading, comparand)
         case "greaterThan":         return compare(reading, comparand) == .orderedDescending
         case "lessThan":            return compare(reading, comparand) == .orderedAscending
         case "greaterThanOrEqual":  return compare(reading, comparand) != .orderedAscending
         case "lessThanOrEqual":     return compare(reading, comparand) != .orderedDescending
         case "contains":            return contains(reading, comparand)
-        case "notContains":         return !contains(reading, comparand)
+        case "notContains":
+            guard reading != nil else { return false }
+            return !contains(reading, comparand)
         case "startsWith":          return startsWith(reading, comparand)
         case "endsWith":            return endsWith(reading, comparand)
         case "isTrue":              return reading == .boolean(true)
@@ -79,6 +83,8 @@ public final class DefaultEvaluator: NSObject, EvaluatorPlugin {
             return haystack.contains(needle)
         case (.strings(let arr), .string(let needle)):
             return arr.contains(needle)
+        case (.strings(let arr), .strings(let needles)):
+            return !needles.isEmpty && needles.allSatisfy { arr.contains($0) }
         default:
             return false
         }

@@ -289,6 +289,71 @@ final class AppDatabase {
             try db.drop(table: "guardrails")
         }
 
+        migrator.registerMigration("v13_boolean_condition_tree") { db in
+            try db.alter(table: "profiles") { t in
+                t.add(column: "conditionTreeJson", .text)
+            }
+
+            let profileRows = try Row.fetchAll(db, sql: "SELECT id FROM profiles")
+            let ruleRows = try Row.fetchAll(db, sql: """
+                SELECT id, name, profileId, sensorId, readingKey, operatorId,
+                       comparandType, comparandValue, evaluatorId, weight, negate, enabled,
+                       createdAt, updatedAt
+                FROM rules
+                ORDER BY createdAt ASC
+            """)
+
+            let iso = ISO8601DateFormatter()
+            var rulesByProfile: [String: [Rule]] = [:]
+            for r in ruleRows {
+                let idStr: String = r["id"]
+                let profStr: String = r["profileId"]
+                guard let ruleUUID = UUID(uuidString: idStr),
+                      let profUUID = UUID(uuidString: profStr) else { continue }
+                let cType: String = r["comparandType"]
+                let cVal: String  = r["comparandValue"]
+                let comparand: ObservationValue
+                switch cType {
+                case "boolean": comparand = .boolean(cVal == "true")
+                case "number":  comparand = .number(Double(cVal) ?? 0)
+                case "strings":
+                    let decoded = (try? JSONDecoder().decode([String].self, from: Data(cVal.utf8))) ?? []
+                    comparand = .strings(decoded)
+                default:        comparand = .string(cVal)
+                }
+                let rule = Rule(
+                    id: ruleUUID,
+                    name: r["name"],
+                    profileID: profUUID,
+                    sensorID: r["sensorId"],
+                    readingKey: r["readingKey"],
+                    operatorID: r["operatorId"],
+                    comparand: comparand,
+                    evaluatorID: r["evaluatorId"],
+                    weight: r["weight"],
+                    negate: r["negate"],
+                    enabled: r["enabled"],
+                    createdAt: iso.date(from: r["createdAt"]) ?? Date(),
+                    updatedAt: iso.date(from: r["updatedAt"]) ?? Date()
+                )
+                rulesByProfile[profStr, default: []].append(rule)
+            }
+
+            let encoder = JSONEncoder()
+            for pRow in profileRows {
+                let pid: String = pRow["id"]
+                let legacy = rulesByProfile[pid] ?? []
+                let tree = ConditionGroup.fromLegacyRules(legacy)
+                if let jsonData = try? encoder.encode(tree),
+                   let jsonStr = String(data: jsonData, encoding: .utf8) {
+                    try db.execute(
+                        sql: "UPDATE profiles SET conditionTreeJson = ? WHERE id = ?",
+                        arguments: [jsonStr, pid]
+                    )
+                }
+            }
+        }
+
         try migrator.migrate(dbQueue)
     }
 
