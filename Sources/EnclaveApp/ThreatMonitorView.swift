@@ -47,70 +47,75 @@ struct NotificationsView: View {
     @State private var editingRule: NotificationRule?
     @State private var showingNewRuleSheet = false
 
+    /// Single Equatable token representing all `@AppStorage` toggle/threshold values,
+    /// avoiding a 16-deep `.onChange` modifier chain that stalls older Swift type-checkers.
+    private var settingsSyncToken: String {
+        "\(masterEnabled)|\(soundEnabled)|\(showHUD)|\(notifyCamera)|\(notifyMic)|\(notifyPersistence)|\(notifyRemote)|\(notifyProxy)|\(notifyTrust)|\(notifyProfiles)|\(notifyIdle)|\(idleThreshold)|\(notifyLid)|\(notifyLock)|\(arpWatchOn)|\(notifyArp)"
+    }
+
     var body: some View {
+        mainContent
+            .onAppear {
+                templates = AlertSettings.shared.templates
+                baselineCount = AlertSettings.shared.arpBaselineCount
+                Task { permissionSnapshot = await Notifier.currentPermission() }
+            }
+            .onChange(of: settingsSyncToken) { _, _ in
+                if !masterEnabled {
+                    EnclaveBannerHUD.shared.dismiss()
+                }
+                store.syncNotificationsToYAML()
+            }
+            .sheet(isPresented: $showingNewRuleSheet) {
+                CustomNotificationRuleSheet(store: store, existing: nil) { saved in
+                    store.saveCustomNotificationRule(saved)
+                }
+            }
+            .sheet(item: $editingRule) { rule in
+                CustomNotificationRuleSheet(store: store, existing: rule) { saved in
+                    store.saveCustomNotificationRule(saved)
+                }
+            }
+    }
+
+    private var mainContent: some View {
         VStack(spacing: 0) {
             topBar
             Divider()
+            paneBody
+        }
+    }
 
-            switch activePane {
-            case .watchdogs:
-                watchdogsScroll
-            case .customAlerts:
-                customAlertsPane
-            case .yaml:
-                YAMLCodeEditorView(
-                    title: "Notifications",
-                    fileURL: store.notificationsFileURL,
-                    canonicalYAML: store.notificationsYAML(),
-                    validate: { text in
-                        do {
-                            _ = try ConfigCodeCodec.decodeNotifications(text)
-                            return nil
-                        } catch {
-                            return error.localizedDescription
-                        }
-                    },
-                    onApply: { text in
-                        try await store.applyNotificationsYAML(text)
-                        templates = AlertSettings.shared.templates
-                    }
-                )
+    @ViewBuilder
+    private var paneBody: some View {
+        switch activePane {
+        case .watchdogs:
+            watchdogsScroll
+        case .customAlerts:
+            customAlertsPane
+        case .yaml:
+            yamlPane
+        }
+    }
+
+    private var yamlPane: some View {
+        YAMLCodeEditorView(
+            title: "Notifications",
+            fileURL: store.notificationsFileURL,
+            canonicalYAML: store.notificationsYAML(),
+            validate: { text in
+                do {
+                    _ = try ConfigCodeCodec.decodeNotifications(text)
+                    return nil
+                } catch {
+                    return error.localizedDescription
+                }
+            },
+            onApply: { text in
+                try await store.applyNotificationsYAML(text)
+                templates = AlertSettings.shared.templates
             }
-        }
-        .onAppear {
-            templates = AlertSettings.shared.templates
-            baselineCount = AlertSettings.shared.arpBaselineCount
-            Task { permissionSnapshot = await Notifier.currentPermission() }
-        }
-        .onChange(of: masterEnabled)  { _, on in
-            if !on { EnclaveBannerHUD.shared.dismiss() }
-            store.syncNotificationsToYAML()
-        }
-        .onChange(of: soundEnabled)       { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: notifyCamera)       { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: notifyMic)          { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: notifyPersistence)  { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: notifyRemote)       { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: notifyProxy)        { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: showHUD)            { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: notifyTrust)    { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: notifyProfiles) { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: notifyIdle)     { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: idleThreshold)  { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: notifyLid)      { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: notifyLock)     { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: arpWatchOn)     { _, _ in store.syncNotificationsToYAML() }
-        .onChange(of: notifyArp)      { _, _ in store.syncNotificationsToYAML() }
-        .sheet(isPresented: $showingNewRuleSheet) {
-            CustomNotificationRuleSheet(store: store, existing: nil) { saved in
-                store.saveCustomNotificationRule(saved)
-            }
-        }
-        .sheet(item: $editingRule) { rule in
-            CustomNotificationRuleSheet(store: store, existing: rule) { saved in
-                store.saveCustomNotificationRule(saved)
-            }
-        }
+        )
     }
 
     // MARK: - Top Header Bar
