@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             await store.setup()
             PreferencesWindowController.show(store: store)
             setupNotifications()
+            UpdateChecker.shared.scheduleAutomaticCheckIfNeeded()
         }
         EnclavectlInstaller.installIfNeeded()
     }
@@ -79,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu(title: "Enclave")
         appMenu.addItem(withTitle: "About Enclave", action: #selector(openAbout), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdatesAction), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Settings…", action: #selector(openPreferences), keyEquivalent: ",")
         appMenu.addItem(withTitle: "Enable Notifications", action: #selector(toggleMasterNotifications(_:)), keyEquivalent: "")
@@ -302,6 +304,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         aboutItem.target = self
         menu.addItem(aboutItem)
 
+        let updateItem = NSMenuItem(
+            title: "Check for Updates…",
+            action: #selector(checkForUpdatesAction),
+            keyEquivalent: ""
+        )
+        updateItem.target = self
+        menu.addItem(updateItem)
+
         menu.addItem(
             NSMenuItem(title: "Quit Enclave",
                        action: #selector(NSApplication.terminate(_:)),
@@ -397,6 +407,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func openAbout() {
         PreferencesWindowController.show(store: store, section: .about)
+    }
+
+    @objc private func checkForUpdatesAction() {
+        PreferencesWindowController.show(store: store, section: .general)
+        UpdateChecker.shared.checkForUpdates(userInitiated: true)
     }
 
     @objc private func newProfileAction() {

@@ -210,4 +210,47 @@ final class EnclaveCoreTests: XCTestCase {
         )
         XCTAssertEqual(out, "MacBook Pro Microphone active on CafeGuest (Untrusted)")
     }
+
+    // MARK: - Auto-Updater Helpers
+
+    func testUpdateVersionComparisonAndReleaseParsing() throws {
+        XCTAssertTrue(UpdateVersionHelper.isNewer(candidate: "v0.4.0", than: "0.3.0"))
+        XCTAssertTrue(UpdateVersionHelper.isNewer(candidate: "1.0.0", than: "0.9.9"))
+        XCTAssertFalse(UpdateVersionHelper.isNewer(candidate: "0.3.0", than: "0.3.0"))
+        XCTAssertFalse(UpdateVersionHelper.isNewer(candidate: "0.2.9", than: "0.3.0"))
+
+        let json = """
+        {
+          "tag_name": "v0.4.0",
+          "name": "Enclave v0.4.0",
+          "html_url": "https://github.com/markushaug/enclave/releases/tag/v0.4.0",
+          "draft": false,
+          "prerelease": false,
+          "body": "Signed & notarized update.",
+          "assets": [
+            {
+              "name": "Enclave-v0.4.0.dmg",
+              "browser_download_url": "https://github.com/markushaug/enclave/releases/download/v0.4.0/Enclave-v0.4.0.dmg"
+            },
+            {
+              "name": "checksums-v0.4.0.txt",
+              "browser_download_url": "https://github.com/markushaug/enclave/releases/download/v0.4.0/checksums-v0.4.0.txt"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let info = try XCTUnwrap(UpdateVersionHelper.parseGitHubReleaseJSON(json))
+        XCTAssertEqual(info.version, "0.4.0")
+        XCTAssertEqual(info.dmgFileName, "Enclave-v0.4.0.dmg")
+        XCTAssertNotNil(info.dmgDownloadURL)
+        XCTAssertNotNil(info.checksumsURL)
+
+        let fakeHash = String(repeating: "a1b2c3d4", count: 8)
+        let checksums = "\(fakeHash)  Enclave-v0.4.0.dmg\n"
+        XCTAssertEqual(UpdateVersionHelper.expectedSHA256(forFileName: "Enclave-v0.4.0.dmg", in: checksums), fakeHash)
+        XCTAssertFalse(UpdateVersionHelper.isAllowedGitHubDownloadURL(URL(string: "http://github.com/markushaug/enclave")!))
+        XCTAssertFalse(UpdateVersionHelper.isAllowedGitHubDownloadURL(URL(string: "https://evil.example.com/Enclave.dmg")!))
+        XCTAssertEqual(UpdateVersionHelper.extractTeamIdentifier(fromCodesignOutput: "Identifier=com.mhds.enclave.app\nTeamIdentifier=UQRGU2BFFE\n"), "UQRGU2BFFE")
+    }
 }

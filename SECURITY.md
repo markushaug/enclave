@@ -5,7 +5,8 @@
 **Enclave** is a local-only, user-space environment-trust and posture-automation tool for macOS.
 
 ### What Enclave guarantees
-- **Zero telemetry & zero outbound connections**: Enclave never phones home, reports analytics, or contacts external servers. All sensor snapshots, places, and YAML configurations stay strictly on your Mac.
+- **Zero telemetry**: Enclave never phones home, reports analytics, or collects identifiers. All sensor snapshots, places, and YAML configurations stay strictly on your Mac.
+- **Optional verified update checks**: By default, Enclave checks `https://api.github.com/repos/markushaug/enclave/releases/latest` at most once every 24 hours for new releases, and verifies **SHA-256 checksums**, **Apple Developer ID code signatures (`TeamIdentifier`)**, and **Apple Gatekeeper notarization** before installing. You can disable automatic update checks in **General → Updates** for strictly zero outbound network connections.
 - **No root daemon & no kernel/system extensions**: Every sensor and watchdog operates strictly in standard macOS user space using public Apple frameworks (`CoreMediaIO`, `CoreAudio`, `CoreWLAN`, `CoreLocation`, `SystemConfiguration`, `IOKit`, Darwin `kqueue`, Darwin `utmpx`).
 - **Untrusted by default**: New profiles start as `Untrusted`. Actions marked **Only run in Trusted environments** will not fire unless an explicitly `Trusted` profile is active.
 - **No silent privilege escalation**: Enclave never prompts for `sudo` or modifies system integrity controls.

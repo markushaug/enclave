@@ -25,6 +25,7 @@ public struct AlertSettings {
 
     public static let keyNotificationsEnabled       = "com.mhds.enclave.alerts.masterEnabled"
     public static let keyNotificationSoundEnabled   = "com.mhds.enclave.alerts.soundEnabled"
+    public static let keyAutoCheckUpdates           = "com.mhds.enclave.updates.autoCheck"
     public static let keyNotifyOnLidClosed          = "com.mhds.enclave.alerts.notifyOnLidClosed"
     public static let keyNotifyOnScreenLocked       = "com.mhds.enclave.alerts.notifyOnScreenLocked"
     public static let keyNotifyOnCameraActive       = "com.mhds.enclave.alerts.notifyOnCameraActive"
@@ -56,6 +57,13 @@ public struct AlertSettings {
     public var notificationSoundEnabled: Bool {
         get { boolWithDefault(Self.keyNotificationSoundEnabled, default: true) }
         nonmutating set { UserDefaults.standard.set(newValue, forKey: Self.keyNotificationSoundEnabled) }
+    }
+
+    /// Whether Enclave checks GitHub Releases once every 24h for signed updates.
+    /// Turn off for strictly zero outbound network traffic.
+    public var checkForUpdatesAutomatically: Bool {
+        get { boolWithDefault(Self.keyAutoCheckUpdates, default: true) }
+        nonmutating set { UserDefaults.standard.set(newValue, forKey: Self.keyAutoCheckUpdates) }
     }
 
     /// Notify when the laptop lid closes or opens.

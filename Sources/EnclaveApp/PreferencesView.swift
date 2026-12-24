@@ -10,6 +10,7 @@ struct PreferencesView: View {
 
     @ObservedObject var store: EnclaveStore
     @ObservedObject var navigation: EnclaveNavigation
+    @ObservedObject private var updater = UpdateChecker.shared
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
@@ -61,9 +62,15 @@ struct PreferencesView: View {
             sidebar
                 .navigationSplitViewColumnWidth(min: 176, ideal: 192, max: 224)
         } detail: {
-            detail
-                .navigationTitle("Enclave — \(activeSection.title)")
-                .navigationSplitViewColumnWidth(min: 620, ideal: 920)
+            VStack(spacing: 0) {
+                if let update = updater.availableUpdate, !updater.isBannerDismissed {
+                    updateBanner(update)
+                    Divider()
+                }
+                detail
+            }
+            .navigationTitle("Enclave — \(activeSection.title)")
+            .navigationSplitViewColumnWidth(min: 620, ideal: 920)
         }
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 880, minHeight: 560)
@@ -136,6 +143,39 @@ struct PreferencesView: View {
         .buttonStyle(.plain)
         .background(.thinMaterial)
         .help("Current environment trust — click for Overview")
+    }
+
+    // MARK: - Update Banner
+
+    private func updateBanner(_ update: AppUpdateInfo) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill")
+                .foregroundStyle(Color.accentColor)
+            Text("Enclave v\(update.version) is available")
+                .font(.callout.weight(.medium))
+            Spacer()
+            Button("Release Notes") {
+                NSWorkspace.shared.open(update.releaseURL)
+            }
+            .controlSize(.small)
+            Button("Install Update") {
+                updater.downloadAndInstall(update)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            Button {
+                updater.isBannerDismissed = true
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .help("Dismiss")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color.accentColor.opacity(0.08))
     }
 
     // MARK: - Detail

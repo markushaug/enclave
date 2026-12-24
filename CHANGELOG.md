@@ -23,4 +23,5 @@ Initial public open-source release of **Enclave** (forked from the Swift rewrite
   - `Send Notification` (`type: notify`) profile action and `enclavectl notify`.
 - **Inline Shell Commands**: `Run Shell Command` (`type: shell`) executes inline `/bin/zsh -lc` commands or script files with `$ENCLAVE_PROFILE_NAME`, `$ENCLAVE_PROFILE_TRUST`, and `$ENCLAVE_TRIGGER`.
 - **Manual Profile Pinning**: Pin/unpin profiles active from the UI or `enclavectl profiles pin|unpin`.
+- **Verified Auto-Updater & Signed DMG Release Pipeline**: Built-in GitHub Releases updater (`UpdateChecker`) verifying SHA-256 checksums, Apple Developer ID code signatures, and Gatekeeper notarization, alongside automated `.github/workflows/release.yml` notarization and Homebrew Cask (`Casks/enclave.rb`).
 - **New Enclave Brand & App Icon**: Pure-CoreGraphics macOS squircle shield icon (`scripts/generate-icon.swift`), full Dock + Menu Bar app lifecycle, responsive SwiftUI layout, `AboutView` credits, `NOTICE`, and unit test suite (`swift test`).

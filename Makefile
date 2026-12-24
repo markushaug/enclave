@@ -9,11 +9,15 @@ APP_BUNDLE  := $(USER_APPS)/Enclave.app
 INFO_PLIST  := Resources/Enclave-Info.plist
 ICON        := Resources/AppIcon.icns
 
-# Auto-detect a real Apple codesigning identity in Keychain so macOS Notification Center
-# (usernoted), Launch at Login, and TCC permissions stay stably registered across builds.
-# Falls back to ad-hoc "-" if no Apple signing identity is present on the machine.
+# Auto-detect a real Apple codesigning identity in Keychain (preferring Developer ID Application
+# so local installs match notarized GitHub Releases seamlessly for auto-updates).
+# Falls back to Apple Development, then ad-hoc "-" if no signing identity is present.
 CODESIGN_ID := $(shell security find-identity -v -p codesigning 2>/dev/null \
-	| awk -F '"' '/Apple Development:|Developer ID Application:/ { print $$2; exit }')
+	| awk -F '"' '/Developer ID Application:/ { print $$2; exit }')
+ifeq ($(strip $(CODESIGN_ID)),)
+CODESIGN_ID := $(shell security find-identity -v -p codesigning 2>/dev/null \
+	| awk -F '"' '/Apple Development:/ { print $$2; exit }')
+endif
 ifeq ($(strip $(CODESIGN_ID)),)
 CODESIGN_ID := -
 endif

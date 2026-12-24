@@ -5,8 +5,10 @@ import EnclaveSDK
 
 struct GeneralSettingsView: View {
     @ObservedObject var store: EnclaveStore
+    @ObservedObject private var updater = UpdateChecker.shared
 
     @AppStorage("com.mhds.enclave.logLevel") private var logLevelRaw: Int = EnclaveLogLevel.off.rawValue
+    @AppStorage(AlertSettings.keyAutoCheckUpdates) private var autoCheckUpdates: Bool = true
 
     @State private var launchAtLogin: Bool = LoginItemManager.isEnabled
     @State private var launchAtLoginError: String?
@@ -24,6 +26,8 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         Form {
+            updatesSection
+
             Section("Configuration as Code (YAML)") {
                 LabeledContent("Folder") {
                     Text(abbreviateHome(store.configDirectoryURL.path))
@@ -143,6 +147,89 @@ struct GeneralSettingsView: View {
             launchAtLogin = LoginItemManager.isEnabled
             cliInstalled  = EnclavectlInstaller.isInstalled
         }
+    }
+
+    // MARK: - Updates Section
+
+    private var updatesSection: some View {
+        Section("Updates (GitHub Releases)") {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Version \(updater.currentVersion)")
+                        .font(.body.weight(.medium))
+                    Text(updateStatusText)
+                        .font(.caption)
+                        .foregroundStyle(updateStatusIsError ? Color.red : Color.secondary)
+                }
+
+                Spacer()
+
+                switch updater.state {
+                case .checking, .verifying, .installing:
+                    ProgressView()
+                        .controlSize(.small)
+                case .downloading(let progress):
+                    HStack(spacing: 8) {
+                        ProgressView(value: progress)
+                            .frame(width: 90)
+                            .controlSize(.small)
+                        Text("\(Int(progress * 100))%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                case .available(let update):
+                    HStack(spacing: 8) {
+                        Button("Release Notes") {
+                            NSWorkspace.shared.open(update.releaseURL)
+                        }
+                        .controlSize(.small)
+                        Button("Install v\(update.version)") {
+                            updater.downloadAndInstall(update)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                default:
+                    Button("Check for Updates") {
+                        updater.checkForUpdates(userInitiated: true)
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            Toggle("Automatically check GitHub Releases for updates", isOn: $autoCheckUpdates)
+        }
+    }
+
+    private var updateStatusText: String {
+        switch updater.state {
+        case .idle:
+            if let last = updater.lastCheckedAt {
+                let fmt = RelativeDateTimeFormatter()
+                fmt.unitsStyle = .short
+                return "Last checked \(fmt.localizedString(for: last, relativeTo: Date())) · verifies SHA-256 & Apple signature"
+            }
+            return "Checks GitHub Releases (no telemetry) · verifies SHA-256 & Apple signature"
+        case .checking:
+            return "Checking GitHub Releases…"
+        case .upToDate(let v):
+            return "You’re up to date (v\(v))."
+        case .available(let info):
+            return "Update v\(info.version) is ready to install."
+        case .downloading:
+            return "Downloading signed DMG from GitHub…"
+        case .verifying:
+            return "Verifying SHA-256 checksum and Apple code signature…"
+        case .installing:
+            return "Installing update and relaunching…"
+        case .error(let msg):
+            return msg
+        }
+    }
+
+    private var updateStatusIsError: Bool {
+        if case .error = updater.state { return true }
+        return false
     }
 
     @MainActor
