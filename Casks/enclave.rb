@@ -1,6 +1,6 @@
 cask "enclave" do
   version "0.3.0"
-  sha256 :no_check
+  sha256 "ea033810742d1666bc147d49678c94de993f5f3b66e0fcbaaa236f402f7d45bc"
 
   url "https://github.com/markushaug/enclave/releases/download/v#{version}/Enclave-v#{version}.dmg"
   name "Enclave"
